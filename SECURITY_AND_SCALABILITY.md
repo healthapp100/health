@@ -50,6 +50,25 @@ were found and fixed — see the `monitoring_messages` and `doctor_contact_info`
 remaining public-read tables (articles, seminars, avatars, learn content, daily videos, lab/health
 kit/medicine directories) are intentional per BLUEPRINT.md §5.2, not gaps.
 
+## 1a. Round two and three of pre-launch hardening (migrations 0018-0020)
+
+Reading every policy *as each role in turn* (not just as an anonymous caller) found more:
+
+| Finding | Severity | Fix |
+|---|---|---|
+| `profiles` self-update had no `with check`; any patient could set `role = 'super_admin'` using the public anon key | critical | 0018 `guard_profile_role_change` trigger: only an admin changes roles, only a super admin grants/changes super admin; phone/email frozen |
+| Seminar `join_url` / `meeting_password` readable by anyone (table is public-read) | high | 0018 moved them to `seminar_join_details` (staff + registered patients only) |
+| Any user could insert meal plans / monitoring calls onto another patient | high | 0019 policies require a care provider *and* a care relationship |
+| Patient "cancel" policy allowed rewriting status/notes/provider/time of their own appointment; providers could re-point a visit at another patient; patients could book unverified providers | high | 0019 `guard_appointment_write` / `guard_monitoring_call_update` triggers |
+| `support` role and unrelated doctors could read every patient's vitals, labs and profile | high | 0019 `has_care_relationship()` gates vitals, lab orders/results and patient profiles |
+| `audit_log` existed but nothing wrote to it | medium | 0019 triggers record role changes, provider verification, lab results, appointment status, account deletion; no client insert policy |
+| No DPDP access/erasure implementation | compliance | 0019 `export_my_data()` and `delete_my_account()` (patients only) + Profile screen actions |
+| Lab result files had nowhere safe to live | high | 0020 private `lab-reports` bucket, mime/size limited, signed URLs only |
+| DPDP consent screen unreachable (router bounced it) | compliance | router consent gate in `app_router.dart` |
+
+Client-side: the staff console is role-scoped (`admin_sections.dart`) but that is convenience only —
+every boundary above is enforced by RLS/triggers in Postgres.
+
 ## 2. Realtime is a second gate, not a substitute for RLS
 
 Supabase Realtime (Postgres logical replication) and RLS are independent: a table can have

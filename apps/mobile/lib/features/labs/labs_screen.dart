@@ -1,13 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/providers/service_providers.dart';
+import '../../core/supabase/supabase_client.dart';
 import '../../core/widgets/design_system.dart';
 import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
+import '../../models/enums.dart';
 import '../../models/lab.dart';
+import '../admin/labs_ops/lab_report_files.dart';
+
+String _statusExplanation(LabOrderStatus status) => switch (status) {
+      LabOrderStatus.ordered => 'Ordered. The lab will collect your sample soon.',
+      LabOrderStatus.sampleCollected => 'Your sample was collected and is on its way to the lab.',
+      LabOrderStatus.inLab => 'Your sample is being tested. Results are not ready yet.',
+      LabOrderStatus.reported => 'Your report is ready. Find it in the Results vault.',
+      LabOrderStatus.cancelled => 'This order was cancelled.',
+    };
 
 // Realtime streams — a lab-staff status update or new result upload reaches the patient
 // without a manual refresh.
@@ -53,12 +63,18 @@ class LabsScreen extends ConsumerWidget {
                     child: ListTile(
                       leading: const Icon(Icons.science_outlined),
                       title: Text(order.testName),
-                      subtitle: Align(
-                        alignment: Alignment.centerLeft,
-                        child: StatusChip(
-                          label: labOrderStatusLabel(order.status),
-                          tone: labOrderStatusTone(order.status),
-                        ),
+                      isThreeLine: true,
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 4),
+                          StatusChip(
+                            label: labOrderStatusLabel(order.status),
+                            tone: labOrderStatusTone(order.status),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(_statusExplanation(order.status)),
+                        ],
                       ),
                       trailing: order.scheduledAt != null
                           ? Text(DateFormat('d MMM').format(order.scheduledAt!))
@@ -92,12 +108,16 @@ class LabsScreen extends ConsumerWidget {
                       onTap: result.resultFileUrl == null
                           ? null
                           : () async {
-                              final uri = Uri.parse(result.resultFileUrl!);
-                              final opened =
-                                  await launchUrl(uri, mode: LaunchMode.externalApplication);
-                              if (!opened && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Could not open the report')),
+                              final messenger = ScaffoldMessenger.of(context);
+                              try {
+                                await openLabReport(
+                                  ref.read(supabaseClientProvider),
+                                  result.resultFileUrl!,
+                                );
+                              } catch (e) {
+                                final reason = e.toString().replaceFirst('Exception: ', '');
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text('Could not open the report. $reason')),
                                 );
                               }
                             },

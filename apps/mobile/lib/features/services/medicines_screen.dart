@@ -26,11 +26,26 @@ class MedicinesScreen extends ConsumerWidget {
             }
             return ListView.builder(
               padding: const EdgeInsets.all(16),
-              itemCount: medicines.length,
+              itemCount: medicines.length + 1,
               itemBuilder: (context, index) {
-                final medicine = medicines[index];
+                if (index == 0) {
+                  // BLUEPRINT.md section 3.6 / Drugs and Magic Remedies Act: drug information must
+                  // never read as a prescription or a cure claim.
+                  return Card(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    child: const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text(
+                        'Educational information only - not medical advice, a diagnosis or a '
+                        'prescription. Never start, stop or change a medicine without asking '
+                        'your doctor or pharmacist.',
+                      ),
+                    ),
+                  );
+                }
+                final medicine = medicines[index - 1];
                 return AnimatedListEntry(
-                  index: index,
+                  index: index - 1,
                   child: Card(
                     child: ExpansionTile(
                       leading: const Icon(Icons.medication_outlined),

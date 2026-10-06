@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/providers/service_providers.dart';
 import '../../core/widgets/design_system.dart';
@@ -144,6 +145,16 @@ Future<bool> _confirmCancel(BuildContext context, String title) async {
   return confirmed ?? false;
 }
 
+/// The call link staff attach to a confirmed visit; only https links are ever opened.
+Uri? _joinUri(Appointment appointment) {
+  final live = appointment.status == AppointmentStatus.confirmed ||
+      appointment.status == AppointmentStatus.inProgress;
+  final raw = appointment.callRoomId;
+  if (!live || raw == null) return null;
+  final uri = Uri.tryParse(raw.trim());
+  return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty ? uri : null;
+}
+
 class _AppointmentTile extends ConsumerWidget {
   final Appointment appointment;
   const _AppointmentTile({required this.appointment});
@@ -162,7 +173,21 @@ class _AppointmentTile extends ConsumerWidget {
             tone: appointmentStatusTone(appointment.status),
           ),
         ),
-        trailing: _isCancellable(appointment.status)
+        trailing: _joinUri(appointment) != null
+            ? FilledButton.icon(
+                icon: const Icon(Icons.videocam_outlined),
+                label: const Text('Join'),
+                onPressed: () async {
+                  final opened =
+                      await launchUrl(_joinUri(appointment)!, mode: LaunchMode.externalApplication);
+                  if (!opened && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Could not open the call link.')),
+                    );
+                  }
+                },
+              )
+            : _isCancellable(appointment.status)
             ? IconButton(
                 icon: const Icon(Icons.cancel_outlined),
                 tooltip: 'Cancel',

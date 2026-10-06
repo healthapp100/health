@@ -14,6 +14,10 @@ import 'admin_services_providers.dart';
 /// sub-modules' delete actions originally had one (unlike Learn/Blogs/Seminars, which all
 /// confirm before deleting), so a single misclick permanently destroyed a monitoring message,
 /// video, or directory listing with no undo. Returns true only if the admin confirmed.
+void _showInvalid(BuildContext context, String message) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
 Future<bool> _confirmDelete(BuildContext context, String itemLabel) async {
   final confirmed = await showDialog<bool>(
     context: context,
@@ -183,7 +187,10 @@ class _MonitoringMessageFormState extends ConsumerState<_MonitoringMessageForm> 
   Future<bool> _save() async {
     final title = _titleController.text.trim();
     final body = _bodyController.text.trim();
-    if (title.isEmpty || body.isEmpty) return false;
+    if (title.isEmpty || body.isEmpty) {
+      _showInvalid(context, 'Please fill in the required fields.');
+      return false;
+    }
     try {
       await ref.read(servicesDirectoryServiceProvider).createMonitoringMessage(
             MonitoringMessage(
@@ -371,7 +378,10 @@ class _DailyVideoFormState extends ConsumerState<_DailyVideoForm> {
   Future<bool> _save() async {
     final title = _titleController.text.trim();
     final url = _urlController.text.trim();
-    if (title.isEmpty || url.isEmpty) return false;
+    if (title.isEmpty || url.isEmpty) {
+      _showInvalid(context, 'Please fill in the required fields.');
+      return false;
+    }
     try {
       await ref.read(servicesDirectoryServiceProvider).createVideo(
             DailyVideo(
@@ -553,7 +563,10 @@ class _LabDirectoryFormState extends ConsumerState<_LabDirectoryForm> {
 
   Future<bool> _save() async {
     final name = _nameController.text.trim();
-    if (name.isEmpty) return false;
+    if (name.isEmpty) {
+      _showInvalid(context, 'Please fill in the required fields.');
+      return false;
+    }
     try {
       final draft = LabDirectoryEntry(
         id: widget.existing?.id ?? '',
@@ -765,7 +778,10 @@ class _HealthKitFormState extends ConsumerState<_HealthKitForm> {
 
   Future<bool> _save() async {
     final name = _nameController.text.trim();
-    if (name.isEmpty) return false;
+    if (name.isEmpty) {
+      _showInvalid(context, 'Please fill in the required fields.');
+      return false;
+    }
     try {
       final draft = HealthKitEntry(
         id: widget.existing?.id ?? '',
@@ -964,7 +980,10 @@ class _MedicineFormState extends ConsumerState<_MedicineForm> {
 
   Future<bool> _save() async {
     final name = _nameController.text.trim();
-    if (name.isEmpty) return false;
+    if (name.isEmpty) {
+      _showInvalid(context, 'Please fill in the required fields.');
+      return false;
+    }
     try {
       final draft = MedicineInfo(
         id: widget.existing?.id ?? '',

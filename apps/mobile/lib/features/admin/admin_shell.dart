@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/providers/service_providers.dart';
 import '../../core/widgets/responsive.dart';
 import '../profile/profile_providers.dart';
+import 'admin_sections.dart';
 
 /// Root of the admin/staff-facing side of the app — reached automatically after login when
 /// `profiles.role` is 'admin'/'super_admin' (see app_router.dart's redirect). Deliberately the
@@ -19,23 +20,21 @@ class AdminShell extends ConsumerWidget {
   final Widget child;
   const AdminShell({super.key, required this.child});
 
-  static const _sections = [
-    (Icons.dashboard_outlined, Icons.dashboard, 'Dashboard', '/admin'),
-    (Icons.menu_book_outlined, Icons.menu_book, 'Learn', '/admin/learn'),
-    (Icons.article_outlined, Icons.article, 'Blogs', '/admin/blogs'),
-    (Icons.event_outlined, Icons.event, 'Seminars', '/admin/seminars'),
-    (Icons.apps_outlined, Icons.apps, 'Services', '/admin/services'),
-  ];
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final role = ref.watch(ownProfileProvider).valueOrNull?.role;
+    if (role == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final sections = adminSectionsFor(role);
+    final title = isProviderConsole(role) ? 'Provider console' : 'Admin';
     final location = GoRouterState.of(context).matchedLocation;
-    final selectedIndex = _sections.indexWhere((s) => s.$4 == location).clamp(0, _sections.length - 1);
+    final selectedIndex = sections.indexWhere((s) => s.path == location).clamp(0, sections.length - 1);
 
     if (isCompact(context)) {
       return Scaffold(
         appBar: AppBar(
-          title: const Text('Admin'),
+          title: Text(title),
           actions: [
             IconButton(
               icon: const Icon(Icons.logout),
@@ -47,15 +46,15 @@ class AdminShell extends ConsumerWidget {
         drawer: Drawer(
           child: ListView(
             children: [
-              const DrawerHeader(child: Text('Admin sections')),
-              for (final (icon, selectedIcon, label, path) in _sections)
+              DrawerHeader(child: Text(title)),
+              for (final section in sections)
                 ListTile(
-                  leading: Icon(path == location ? selectedIcon : icon),
-                  title: Text(label),
-                  selected: path == location,
+                  leading: Icon(section.path == location ? section.selectedIcon : section.icon),
+                  title: Text(section.label),
+                  selected: section.path == location,
                   onTap: () {
                     Navigator.of(context).pop();
-                    context.go(path);
+                    context.go(section.path);
                   },
                 ),
             ],
@@ -68,27 +67,37 @@ class AdminShell extends ConsumerWidget {
     return Scaffold(
       body: Row(
         children: [
-          NavigationRail(
-            selectedIndex: selectedIndex,
-            labelType: NavigationRailLabelType.all,
-            onDestinationSelected: (i) => context.go(_sections[i].$4),
-            destinations: [
-              for (final (icon, selectedIcon, label, _) in _sections)
-                NavigationRailDestination(
-                  icon: Icon(icon),
-                  selectedIcon: Icon(selectedIcon),
-                  label: Text(label),
-                ),
-            ],
-            trailing: Expanded(
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: IconButton(
-                    icon: const Icon(Icons.logout),
-                    tooltip: 'Sign out',
-                    onPressed: () => _signOut(context, ref),
+          // Scrollable rail: with up to nine sections it would overflow a short browser window.
+          LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: IntrinsicHeight(
+                  child: NavigationRail(
+                    selectedIndex: selectedIndex,
+                    labelType: NavigationRailLabelType.all,
+                    onDestinationSelected: (i) => context.go(sections[i].path),
+                    destinations: [
+                      for (final section in sections)
+                        NavigationRailDestination(
+                          icon: Icon(section.icon),
+                          selectedIcon: Icon(section.selectedIcon),
+                          label: Text(section.label),
+                        ),
+                    ],
+                    trailing: Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: IconButton(
+                            icon: const Icon(Icons.logout),
+                            tooltip: 'Sign out',
+                            onPressed: () => _signOut(context, ref),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -104,39 +113,5 @@ class AdminShell extends ConsumerWidget {
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     await ref.read(authServiceProvider).signOut();
     if (context.mounted) context.go('/auth/phone');
-  }
-}
-
-class AdminHomeScreen extends ConsumerWidget {
-  const AdminHomeScreen({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final profileAsync = ref.watch(ownProfileProvider);
-
-    return ResponsiveContent(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            profileAsync.when(
-              data: (profile) => Text(
-                'Welcome, ${profile.fullName ?? profile.email ?? 'Admin'}',
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-              loading: () => const SizedBox(height: 32),
-              error: (e, _) => Text('$e'),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Content management sections (Learn, Blogs, Seminars, Services) land here as '
-              'each is built.',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

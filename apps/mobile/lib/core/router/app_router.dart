@@ -2,7 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/admin/admin_sections.dart';
 import '../../features/admin/admin_shell.dart';
+import '../../features/admin/care_ops/care_ops_screen.dart';
+import '../../features/admin/dashboard/admin_dashboard_screen.dart';
+import '../../features/admin/dashboard/audit_log_screen.dart';
+import '../../features/admin/labs_ops/lab_ops_screen.dart';
+import '../../features/admin/people/people_screen.dart';
 import '../../features/admin/blogs/admin_blogs_screen.dart';
 import '../../features/admin/learn_cms/admin_learn_topics_screen.dart';
 import '../../features/admin/seminars/admin_seminars_screen.dart';
@@ -89,20 +95,27 @@ final routerProvider = Provider<GoRouter>((ref) {
       AppRole? role;
       final profileState = ref.read(ownProfileProvider);
       role = profileState.valueOrNull?.role;
-      final isAdmin = role == AppRole.admin || role == AppRole.superAdmin;
+      final staffRole = role != null && role.isStaff ? role : null;
+      final isStaffUser = staffRole != null;
 
       // DPDP consent gate (BLUEPRINT.md §3.1): a non-admin user whose essential consents are
       // known to be missing can reach nothing but the consent screen. Gated only once the
       // profile has loaded, so an admin whose role isn't known yet is never wrongly held here.
       final onConsentRoute = state.matchedLocation == '/onboarding/consent';
       final consentKnownMissing = ref.read(essentialConsentProvider).valueOrNull == false;
-      if (profileState.hasValue && !isAdmin && consentKnownMissing) {
+      if (profileState.hasValue && !isStaffUser && consentKnownMissing) {
         return onConsentRoute ? null : '/onboarding/consent';
       }
 
-      if (onAuthRoute) return isAdmin ? '/admin' : '/home';
-      if (isAdmin && !onAdminRoute) return '/admin';
-      if (!isAdmin && onAdminRoute) return '/home';
+      // Staff (admin and every provider role) live in the /admin console, patients in the tab
+      // app. A staff role may only open the console sections admin_sections.dart grants it.
+      if (isStaffUser) {
+        final home = adminHomePathFor(staffRole);
+        if (onAuthRoute || !onAdminRoute) return home;
+        if (!roleCanOpenAdminPath(staffRole, state.matchedLocation)) return home;
+        return null;
+      }
+      if (onAuthRoute || onAdminRoute) return '/home';
       return null;
     },
     routes: [
@@ -140,7 +153,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         builder: (context, state, child) => AdminShell(child: child),
         routes: [
-          GoRoute(path: '/admin', builder: (context, state) => const AdminHomeScreen()),
+          GoRoute(path: '/admin', builder: (context, state) => const AdminDashboardScreen()),
+          GoRoute(path: '/admin/people', builder: (context, state) => const AdminPeopleScreen()),
+          GoRoute(path: '/admin/care', builder: (context, state) => const CareOpsScreen()),
+          GoRoute(path: '/admin/labs', builder: (context, state) => const LabOpsScreen()),
+          GoRoute(path: '/admin/audit', builder: (context, state) => const AuditLogScreen()),
           GoRoute(
             path: '/admin/learn',
             builder: (context, state) => const AdminLearnTopicsScreen(),

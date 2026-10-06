@@ -16,6 +16,7 @@ import '../../features/admin/services/admin_services_screen.dart';
 import '../../features/auth/auth_contact.dart';
 import '../../features/auth/otp_verify_screen.dart';
 import '../../features/auth/phone_entry_screen.dart';
+import '../../features/auth/reset_password_screen.dart';
 import '../../features/care/care_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/labs/labs_screen.dart';
@@ -91,6 +92,9 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       if (!signedIn && !onAuthRoute) return '/auth/phone';
       if (!signedIn) return null;
+      // The emailed reset link signs the user in with a recovery session; let them reach the
+      // new-password screen before any other gate (consent, console) applies.
+      if (state.matchedLocation == '/auth/reset-password') return null;
 
       AppRole? role;
       final profileState = ref.read(ownProfileProvider);
@@ -120,6 +124,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/auth/phone', builder: (context, state) => const PhoneEntryScreen()),
+      GoRoute(
+        path: '/auth/reset-password',
+        builder: (context, state) => const ResetPasswordScreen(),
+      ),
       GoRoute(
         path: '/auth/verify',
         pageBuilder: (context, state) => _fadeSlidePage(

@@ -48,6 +48,10 @@ class HealthcarePlatformApp extends ConsumerWidget {
     // an expired session from the user's own "Sign out" tap via AuthService.consumeExpectedSignOut.
     ref.listen(authStateChangesProvider, (previous, next) {
       final event = next.valueOrNull?.event;
+      if (event == AuthChangeEvent.passwordRecovery) {
+        router.go('/auth/reset-password');
+        return;
+      }
       if (event == AuthChangeEvent.signedOut && !AuthService.consumeExpectedSignOut()) {
         _scaffoldMessengerKey.currentState?.showSnackBar(
           const SnackBar(content: Text('Your session expired — please sign in again.')),

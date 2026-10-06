@@ -13,13 +13,34 @@ class ProfileService {
   /// [updateOwnProfile]; this method only handles the file, not the profile row.
   Future<String> uploadAvatar(Uint8List bytes, {required String fileExt}) async {
     final userId = _client.auth.currentUser!.id;
-    final path = '$userId/${DateTime.now().millisecondsSinceEpoch}.$fileExt';
+    final ext = fileExt.toLowerCase();
+    // The bucket only accepts these three types (0020), and 'jpg' is not a valid MIME subtype.
+    final contentType = switch (ext) {
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      _ => throw ArgumentError('Please choose a JPG, PNG or WebP image.'),
+    };
+    final path = '$userId/${DateTime.now().millisecondsSinceEpoch}.$ext';
     await _client.storage.from('avatars').uploadBinary(
           path,
           bytes,
-          fileOptions: FileOptions(contentType: 'image/$fileExt', upsert: true),
+          fileOptions: FileOptions(contentType: contentType, upsert: true),
         );
     return _client.storage.from('avatars').getPublicUrl(path);
+  }
+
+  /// DPDP right of access: one JSON document of everything held about the signed-in user
+  /// (migration 0019's `export_my_data`, which only ever reads the caller's own rows).
+  Future<Map<String, dynamic>> exportMyData() async {
+    final result = await _client.rpc('export_my_data');
+    return Map<String, dynamic>.from(result as Map);
+  }
+
+  /// DPDP right to erasure (migration 0019's `delete_my_account`). Irreversible; the server
+  /// refuses staff accounts. The caller is responsible for clearing the local session afterwards.
+  Future<void> deleteMyAccount() async {
+    await _client.rpc('delete_my_account');
   }
 
   Future<Profile> getOwnProfile() async {

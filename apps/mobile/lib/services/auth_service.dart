@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Phone+OTP (primary) and Google Sign-In (secondary) — BLUEPRINT.md §2.3. Actual OTP SMS
@@ -7,6 +8,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class AuthService {
   final SupabaseClient _client;
   const AuthService(this._client);
+
+  /// Where Supabase sends the user back to after Google sign-in or an emailed link. On the web
+  /// that is simply the site (null = the project's Site URL); on Android/iOS it is this app's
+  /// own URL scheme, registered in AndroidManifest.xml / Info.plist, and it must also be listed
+  /// under Authentication -> URL Configuration -> Redirect URLs in the Supabase dashboard.
+  static const mobileRedirectUrl = 'com.app.healthcare_platform://login-callback/';
+  static String? get redirectUrl => kIsWeb ? null : mobileRedirectUrl;
 
   User? get currentUser => _client.auth.currentUser;
   bool get isSignedIn => currentUser != null;
@@ -47,7 +55,7 @@ class AuthService {
   }
 
   Future<bool> signInWithGoogleOAuth() {
-    return _client.auth.signInWithOAuth(OAuthProvider.google);
+    return _client.auth.signInWithOAuth(OAuthProvider.google, redirectTo: redirectUrl);
   }
 
   /// Email OTP — available to any user, not just staff. Originally added for the staff-only
@@ -57,7 +65,7 @@ class AuthService {
   /// PhoneEntryScreen). Whether this delivers a clickable link or a typed code depends on the
   /// "Magic Link" email template configured in the Supabase dashboard, not this client code.
   Future<void> sendEmailOtp(String email) {
-    return _client.auth.signInWithOtp(email: email);
+    return _client.auth.signInWithOtp(email: email, emailRedirectTo: redirectUrl);
   }
 
   /// Verifies the code from [sendEmailOtp] when the dashboard's email template sends a token
@@ -92,7 +100,13 @@ class AuthService {
   }
 
   Future<void> resetPasswordForEmail(String email) {
-    return _client.auth.resetPasswordForEmail(email);
+    return _client.auth.resetPasswordForEmail(email, redirectTo: redirectUrl);
+  }
+
+  /// Used by the reset-password screen, which runs inside the short-lived recovery session the
+  /// emailed link creates.
+  Future<UserResponse> updatePassword(String newPassword) {
+    return _client.auth.updateUser(UserAttributes(password: newPassword));
   }
 
   /// Supabase's `AuthChangeEvent.signedOut` fires both when the user taps "Sign out" AND when a

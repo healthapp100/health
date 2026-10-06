@@ -36,6 +36,9 @@ begin
     if not public.is_admin() then
       raise exception 'Only an administrator can change a user role.' using errcode = '42501';
     end if;
+    if old.role = 'super_admin' and public.current_user_role() <> 'super_admin' then
+      raise exception 'Only a super admin can change a super admin.' using errcode = '42501';
+    end if;
     if new.role = 'super_admin' and public.current_user_role() <> 'super_admin' then
       raise exception 'Only a super admin can grant the super admin role.' using errcode = '42501';
     end if;

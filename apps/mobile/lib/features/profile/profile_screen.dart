@@ -1,11 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/providers/service_providers.dart';
 import '../../core/widgets/design_system.dart';
 import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
+import '../../models/enums.dart';
 import '../../models/profile.dart';
 import 'consent_settings_screen.dart';
 import 'dependents_screen.dart';
@@ -118,6 +122,34 @@ class ProfileScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
             Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(Icons.download_outlined),
+                    title: const Text('Download my data'),
+                    subtitle: const Text('A copy of everything we hold about you'),
+                    onTap: () => _downloadMyData(context, ref),
+                  ),
+                  if (profile.role == AppRole.patient) ...[
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: Icon(
+                        Icons.delete_forever_outlined,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      title: Text(
+                        'Delete my account',
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      ),
+                      subtitle: const Text('Permanently erase your account and health data'),
+                      onTap: () => _deleteAccount(context, ref),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            Card(
               child: ListTile(
                 leading: Icon(Icons.logout, color: Theme.of(context).colorScheme.error),
                 title: Text(
@@ -140,6 +172,50 @@ class ProfileScreen extends ConsumerWidget {
         error: (e, _) => ErrorState(message: '$e'),
       ),
     );
+  }
+
+  void _toast(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _downloadMyData(BuildContext context, WidgetRef ref) async {
+    _toast(context, 'Preparing your data…');
+    try {
+      final data = await ref.read(profileServiceProvider).exportMyData();
+      final bytes = utf8.encode(const JsonEncoder.withIndent('  ').convert(data));
+      await SharePlus.instance.share(
+        ShareParams(
+          subject: 'My Healthcare Platform data',
+          files: [XFile.fromData(bytes, mimeType: 'application/json', name: 'my-health-data.json')],
+          fileNameOverrides: const ['my-health-data.json'],
+        ),
+      );
+    } catch (e) {
+      if (context.mounted) _toast(context, 'Could not export your data. $e');
+    }
+  }
+
+  Future<void> _deleteAccount(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => const _DeleteAccountDialog(),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await ref.read(profileServiceProvider).deleteMyAccount();
+    } catch (e) {
+      if (context.mounted) _toast(context, 'Could not delete your account. $e');
+      return;
+    }
+    try {
+      await ref.read(authServiceProvider).signOut();
+    } catch (_) {
+      // The account (and its session) is already gone server-side; local state is cleared next.
+    }
+    if (context.mounted) {
+      _toast(context, 'Your account and data have been deleted.');
+      context.go('/auth/phone');
+    }
   }
 
   Future<void> _showLanguagePicker(BuildContext context, WidgetRef ref, Profile profile) async {
@@ -186,5 +262,55 @@ class ProfileScreen extends ConsumerWidget {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save. $e')));
     }
+  }
+}
+
+/// Typing the word keeps an irreversible erasure from happening on a stray tap.
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final matches = _controller.text.trim().toUpperCase() == 'DELETE';
+    return AlertDialog(
+      title: const Text('Delete your account?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'This permanently erases your profile, vitals, reminders, appointments, lab results '
+            'and consent history. It cannot be undone. Consider downloading your data first.',
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'Type DELETE to confirm'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: matches ? () => Navigator.of(context).pop(true) : null,
+          child: const Text('Delete everything'),
+        ),
+      ],
+    );
   }
 }

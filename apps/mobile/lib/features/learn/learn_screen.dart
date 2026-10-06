@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -537,55 +538,92 @@ class _SeminarTile extends ConsumerWidget {
   final bool isRegistered;
   const _SeminarTile({required this.seminar, required this.isRegistered});
 
+  void _toast(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final service = ref.read(contentServiceProvider);
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: ListTile(
-        leading: Icon(seminar.isOnline ? Icons.videocam_outlined : Icons.location_on_outlined),
-        title: Text(seminar.title),
-        subtitle: Text(
-          [
-            seminar.speakerName,
-            DateFormat('EEE, d MMM · h:mm a').format(seminar.scheduledAt),
-            seminar.isOnline ? 'Online' : (seminar.venue ?? 'Offline'),
-          ].join(' · '),
-        ),
-        trailing: isRegistered
-            ? OutlinedButton(
-                onPressed: () async {
-                  if (!await _confirmCancelRegistration(context, seminar.title)) return;
-                  await ref.read(contentServiceProvider).cancelRegistration(seminar.id);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(const SnackBar(content: Text('Registration cancelled')));
-                  }
-                },
-                child: const Text('Registered'),
-              )
-            : FilledButton(
-                onPressed: () async {
-                  try {
-                    await ref.read(contentServiceProvider).registerForSeminar(
+      child: Column(
+        children: [
+          ListTile(
+            leading: Icon(seminar.isOnline ? Icons.videocam_outlined : Icons.location_on_outlined),
+            title: Text(seminar.title),
+            subtitle: Text(
+              [
+                seminar.speakerName,
+                DateFormat('EEE, d MMM · h:mm a').format(seminar.scheduledAt),
+                seminar.isOnline ? 'Online' : (seminar.venue ?? 'Offline'),
+              ].join(' · '),
+            ),
+            trailing: isRegistered
+                ? OutlinedButton(
+                    onPressed: () async {
+                      if (!await _confirmCancelRegistration(context, seminar.title)) return;
+                      try {
+                        await service.cancelRegistration(seminar.id);
+                        if (context.mounted) _toast(context, 'Registration cancelled');
+                      } catch (e) {
+                        if (context.mounted) _toast(context, 'Could not cancel. $e');
+                      }
+                    },
+                    child: const Text('Registered'),
+                  )
+                : FilledButton(
+                    onPressed: () async {
+                      try {
+                        await service.registerForSeminar(
                           seminar.id,
                           registrationLimit: seminar.registrationLimit,
                         );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Registered — we’ll remind you')),
-                      );
-                    }
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(SnackBar(content: Text('Could not register. $e')));
-                    }
-                  }
-                },
-                child: const Text('Register'),
+                        if (context.mounted) _toast(context, 'You are registered');
+                      } catch (e) {
+                        if (context.mounted) _toast(context, 'Could not register. $e');
+                      }
+                    },
+                    child: const Text('Register'),
+                  ),
+          ),
+          if (isRegistered && seminar.isOnline)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  icon: const Icon(Icons.video_call_outlined),
+                  label: const Text('Join seminar'),
+                  onPressed: () => _join(context, service),
+                ),
               ),
+            ),
+        ],
       ),
     );
+  }
+
+  Future<void> _join(BuildContext context, ContentService service) async {
+    try {
+      final details = await service.getJoinDetails(seminar.id);
+      if (!context.mounted) return;
+      final url = details?.joinUrl;
+      if (url == null || url.isEmpty) {
+        _toast(context, 'The joining link has not been shared yet. Please check back closer to the start time.');
+        return;
+      }
+      final password = details?.meetingPassword;
+      if (password != null && password.isNotEmpty) {
+        await Clipboard.setData(ClipboardData(text: password));
+        if (context.mounted) _toast(context, 'Meeting password copied: $password');
+      }
+      final uri = Uri.tryParse(url);
+      final opened = uri != null && await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && context.mounted) _toast(context, 'Could not open the joining link.');
+    } catch (e) {
+      if (context.mounted) _toast(context, 'Could not load joining details. $e');
+    }
   }
 }
 

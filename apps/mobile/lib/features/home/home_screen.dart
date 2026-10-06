@@ -222,8 +222,8 @@ class _QuickActionsRow extends ConsumerWidget {
       (Icons.add_chart_outlined, 'Log reading', () => showLogVitalSheet(context, ref)),
       (Icons.medical_services_outlined, 'Book a call', () => context.go('/care')),
       (Icons.school_outlined, 'Seminars', () => context.go('/learn')),
-      (Icons.science_outlined, 'Lab tests', () => context.go('/labs')),
-      (Icons.apps_outlined, 'Services', () => context.go('/services')),
+      (Icons.science_outlined, 'Lab tests', () => context.push('/labs')),
+      (Icons.apps_outlined, 'Services', () => context.push('/services')),
     ];
     return GridView.count(
       crossAxisCount: 4,

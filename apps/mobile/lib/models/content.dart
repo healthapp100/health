@@ -89,11 +89,9 @@ class Seminar {
   final String speakerName;
   final String? speakerBio;
   final DateTime scheduledAt;
-  final String? joinUrl;
   final String? recordingUrl;
   final String mode; // 'online' | 'offline'
   final int? durationMinutes;
-  final String? meetingPassword;
   final String? venue;
   final String? bannerUrl;
   final int? registrationLimit;
@@ -107,11 +105,9 @@ class Seminar {
     required this.speakerName,
     this.speakerBio,
     required this.scheduledAt,
-    this.joinUrl,
     this.recordingUrl,
     this.mode = 'online',
     this.durationMinutes,
-    this.meetingPassword,
     this.venue,
     this.bannerUrl,
     this.registrationLimit,
@@ -126,11 +122,9 @@ class Seminar {
         speakerName: json['speaker_name'] as String,
         speakerBio: json['speaker_bio'] as String?,
         scheduledAt: DateTime.parse(json['scheduled_at'] as String),
-        joinUrl: json['join_url'] as String?,
         recordingUrl: json['recording_url'] as String?,
         mode: json['mode'] as String? ?? 'online',
         durationMinutes: json['duration_minutes'] as int?,
-        meetingPassword: json['meeting_password'] as String?,
         venue: json['venue'] as String?,
         bannerUrl: json['banner_url'] as String?,
         registrationLimit: json['registration_limit'] as int?,
@@ -144,11 +138,9 @@ class Seminar {
         'speaker_name': speakerName,
         if (speakerBio != null) 'speaker_bio': speakerBio,
         'scheduled_at': scheduledAt.toUtc().toIso8601String(),
-        if (joinUrl != null) 'join_url': joinUrl,
         if (recordingUrl != null) 'recording_url': recordingUrl,
         'mode': mode,
         if (durationMinutes != null) 'duration_minutes': durationMinutes,
-        if (meetingPassword != null) 'meeting_password': meetingPassword,
         if (venue != null) 'venue': venue,
         if (bannerUrl != null) 'banner_url': bannerUrl,
         if (registrationLimit != null) 'registration_limit': registrationLimit,
@@ -163,11 +155,9 @@ class Seminar {
         'speaker_name': speakerName,
         'speaker_bio': speakerBio,
         'scheduled_at': scheduledAt.toUtc().toIso8601String(),
-        'join_url': joinUrl,
         'recording_url': recordingUrl,
         'mode': mode,
         'duration_minutes': durationMinutes,
-        'meeting_password': meetingPassword,
         'venue': venue,
         'banner_url': bannerUrl,
         'registration_limit': registrationLimit,
@@ -178,6 +168,21 @@ class Seminar {
   bool get hasRecording => recordingUrl != null && recordingUrl!.isNotEmpty;
   bool get isPast => scheduledAt.isBefore(DateTime.now());
   bool get isOnline => mode == 'online';
+}
+
+/// Mirrors public.seminar_join_details (0018) — kept off [Seminar] because that table is publicly
+/// readable; only staff and patients registered for the seminar can select these.
+class SeminarJoinDetails {
+  final String? joinUrl;
+  final String? meetingPassword;
+  const SeminarJoinDetails({this.joinUrl, this.meetingPassword});
+
+  factory SeminarJoinDetails.fromJson(Map<String, dynamic> json) => SeminarJoinDetails(
+        joinUrl: json['join_url'] as String?,
+        meetingPassword: json['meeting_password'] as String?,
+      );
+
+  bool get isEmpty => (joinUrl ?? '').isEmpty && (meetingPassword ?? '').isEmpty;
 }
 
 /// Mirrors public.seminar_registrations.

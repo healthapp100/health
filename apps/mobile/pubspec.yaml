@@ -35,10 +35,7 @@ dependencies:
   # Health data: Apple HealthKit + Android Health Connect (Google Fit's API is deprecated/closed
   # to new signups since May 2024 — Health Connect is the only forward-compatible Android path).
   # BLUEPRINT.md §2.1.
-  health: ^11.1.0
-
   # Push notifications (appointment reminders, monitoring-call reminders, medicine reminders)
-  firebase_messaging: ^15.1.0
   flutter_local_notifications: ^18.0.0
 
   # Offline-first local store + sync queue for patchy-connectivity resilience — BLUEPRINT.md §2.1
@@ -67,6 +64,8 @@ dependencies:
   flutter_dotenv: ^5.2.1
 
   cupertino_icons: ^1.0.8
+  timezone: ^0.10.1
+  flutter_timezone: ^5.1.1
 
 dev_dependencies:
   flutter_test:

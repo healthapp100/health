@@ -50,14 +50,24 @@ class ConsentSettingsScreen extends ConsumerWidget {
     }
 
     final consentService = ref.read(consentServiceProvider);
-    if (newValue) {
-      await consentService.grant(consentType);
-    } else {
-      await consentService.revoke(consentType);
+    try {
+      if (newValue) {
+        await consentService.grant(consentType);
+      } else {
+        await consentService.revoke(consentType);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not update your preference. $e')));
+      }
+      return;
     }
     ref.invalidate(consentStateProvider);
 
-    if (isEssential && !newValue && context.mounted) {
+    // Withdrawing an essential consent signs the user out; the router's consent gate then holds
+    // them on the consent screen at their next sign-in until they agree again.
+    if (isEssential && !newValue) {
       await ref.read(authServiceProvider).signOut();
     }
   }

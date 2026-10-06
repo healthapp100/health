@@ -193,6 +193,31 @@ class ContentService {
     await _client.from('seminars').update(seminar.toUpdateJson()).eq('id', id);
   }
 
+  /// Join link/password live in their own table (0018) because `seminars` is publicly readable.
+  /// RLS returns a row only to staff or a patient registered for [seminarId].
+  Future<SeminarJoinDetails?> getJoinDetails(String seminarId) async {
+    final row = await _client
+        .from('seminar_join_details')
+        .select()
+        .eq('seminar_id', seminarId)
+        .maybeSingle();
+    return row == null ? null : SeminarJoinDetails.fromJson(row);
+  }
+
+  /// Staff only (RLS). An empty link+password removes the row so no stale credentials linger.
+  Future<void> saveJoinDetails(String seminarId, SeminarJoinDetails details) async {
+    if (details.isEmpty) {
+      await _client.from('seminar_join_details').delete().eq('seminar_id', seminarId);
+      return;
+    }
+    await _client.from('seminar_join_details').upsert({
+      'seminar_id': seminarId,
+      'join_url': details.joinUrl,
+      'meeting_password': details.meetingPassword,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
   Future<void> deleteSeminar(String id) async {
     await _client.from('seminars').delete().eq('id', id);
   }

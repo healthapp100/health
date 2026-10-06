@@ -20,9 +20,8 @@ class _SeminarEditScreenState extends ConsumerState<SeminarEditScreen> {
       TextEditingController(text: widget.seminar?.speakerName ?? '');
   late final _speakerBioController =
       TextEditingController(text: widget.seminar?.speakerBio ?? '');
-  late final _joinUrlController = TextEditingController(text: widget.seminar?.joinUrl ?? '');
-  late final _passwordController =
-      TextEditingController(text: widget.seminar?.meetingPassword ?? '');
+  final _joinUrlController = TextEditingController();
+  final _passwordController = TextEditingController();
   late final _venueController = TextEditingController(text: widget.seminar?.venue ?? '');
   late final _bannerUrlController = TextEditingController(text: widget.seminar?.bannerUrl ?? '');
   late final _durationController =
@@ -37,6 +36,25 @@ class _SeminarEditScreenState extends ConsumerState<SeminarEditScreen> {
   late String _status = widget.seminar?.status ?? 'scheduled';
   late DateTime _scheduledAt = widget.seminar?.scheduledAt ?? DateTime.now().add(const Duration(days: 1));
   bool _isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.seminar;
+    if (existing != null) _loadJoinDetails(existing.id);
+  }
+
+  // Join link/password sit in a separate, tightly-RLS'd table (0018), so they're fetched on open.
+  Future<void> _loadJoinDetails(String seminarId) async {
+    try {
+      final details = await ref.read(contentServiceProvider).getJoinDetails(seminarId);
+      if (!mounted || details == null) return;
+      _joinUrlController.text = details.joinUrl ?? '';
+      _passwordController.text = details.meetingPassword ?? '';
+    } catch (_) {
+      // Non-fatal: the admin can re-enter them; saving simply overwrites.
+    }
+  }
 
   @override
   void dispose() {
@@ -98,17 +116,11 @@ class _SeminarEditScreenState extends ConsumerState<SeminarEditScreen> {
         speakerBio:
             _speakerBioController.text.trim().isEmpty ? null : _speakerBioController.text.trim(),
         scheduledAt: _scheduledAt,
-        joinUrl: _mode == 'online' && _joinUrlController.text.trim().isNotEmpty
-            ? _joinUrlController.text.trim()
-            : null,
         recordingUrl: _recordingUrlController.text.trim().isEmpty
             ? null
             : _recordingUrlController.text.trim(),
         mode: _mode,
         durationMinutes: int.tryParse(_durationController.text.trim()),
-        meetingPassword: _mode == 'online' && _passwordController.text.trim().isNotEmpty
-            ? _passwordController.text.trim()
-            : null,
         venue: _mode == 'offline' && _venueController.text.trim().isNotEmpty
             ? _venueController.text.trim()
             : null,
@@ -118,11 +130,25 @@ class _SeminarEditScreenState extends ConsumerState<SeminarEditScreen> {
         notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
       );
       final service = ref.read(contentServiceProvider);
+      final String seminarId;
       if (widget.seminar == null) {
-        await service.createSeminar(draft);
+        seminarId = (await service.createSeminar(draft)).id;
       } else {
-        await service.updateSeminar(widget.seminar!.id, draft);
+        seminarId = widget.seminar!.id;
+        await service.updateSeminar(seminarId, draft);
       }
+      final isOnline = _mode == 'online';
+      await service.saveJoinDetails(
+        seminarId,
+        SeminarJoinDetails(
+          joinUrl: isOnline && _joinUrlController.text.trim().isNotEmpty
+              ? _joinUrlController.text.trim()
+              : null,
+          meetingPassword: isOnline && _passwordController.text.trim().isNotEmpty
+              ? _passwordController.text.trim()
+              : null,
+        ),
+      );
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
       if (mounted) {

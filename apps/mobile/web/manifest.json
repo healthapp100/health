@@ -1,11 +1,11 @@
 {
-    "name": "healthcare_platform",
-    "short_name": "healthcare_platform",
+    "name": "Healthcare Platform",
+    "short_name": "Healthcare",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#1D6F63",
     "theme_color": "#1D6F63",
-    "description": "A new Flutter project.",
+    "description": "Your health, care team, and daily wellness tracking in one place.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

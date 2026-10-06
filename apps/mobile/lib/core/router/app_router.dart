@@ -70,6 +70,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   // navigation attempt.
   if (signedInAtBuild) {
     ref.watch(ownProfileProvider);
+    ref.watch(essentialConsentProvider);
   }
 
   return GoRouter(
@@ -89,6 +90,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       final profileState = ref.read(ownProfileProvider);
       role = profileState.valueOrNull?.role;
       final isAdmin = role == AppRole.admin || role == AppRole.superAdmin;
+
+      // DPDP consent gate (BLUEPRINT.md §3.1): a non-admin user whose essential consents are
+      // known to be missing can reach nothing but the consent screen. Gated only once the
+      // profile has loaded, so an admin whose role isn't known yet is never wrongly held here.
+      final onConsentRoute = state.matchedLocation == '/onboarding/consent';
+      final consentKnownMissing = ref.read(essentialConsentProvider).valueOrNull == false;
+      if (profileState.hasValue && !isAdmin && consentKnownMissing) {
+        return onConsentRoute ? null : '/onboarding/consent';
+      }
 
       if (onAuthRoute) return isAdmin ? '/admin' : '/home';
       if (isAdmin && !onAdminRoute) return '/admin';

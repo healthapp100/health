@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/providers/service_providers.dart';
 import '../../models/consent_record.dart';
+import '../profile/profile_providers.dart';
 
 /// Implements docs/consent-flow-draft.md Screens 2 and 3 exactly: essential consent blocks
 /// proceeding, optional consent never does (DPDP's "unconditional" requirement — BLUEPRINT.md
@@ -37,6 +38,10 @@ class _ConsentScreenState extends ConsumerState<ConsentScreen> {
       if (_reminderComms) await consentService.grant(ConsentType.reminderComms);
       if (_marketingComms) await consentService.grant(ConsentType.marketingComms);
 
+      // The router's consent gate reads this provider; awaiting the refresh releases the gate
+      // (the router rebuilds and lands on /home itself, so this screen may already be gone).
+      ref.invalidate(essentialConsentProvider);
+      await ref.read(essentialConsentProvider.future);
       if (!mounted) return;
       context.go('/home');
     } catch (e) {

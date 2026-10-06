@@ -7,6 +7,7 @@ import 'core/offline/offline_queue_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/supabase/supabase_client.dart';
 import 'core/theme/app_theme.dart';
+import 'features/track/reminder_notifications.dart';
 import 'services/auth_service.dart';
 
 /// Shown app-wide (not tied to any one screen's BuildContext) so a session expiring while the
@@ -38,6 +39,9 @@ class HealthcarePlatformApp extends ConsumerWidget {
     // Constructs the offline-write-queue processor exactly once (see its own doc comment for
     // why watching it here, rather than instantiating it directly, matters).
     ref.watch(offlineQueueProcessorProvider);
+
+    // Schedules/cancels on-device medicine-reminder notifications to match the user's reminders.
+    ref.watch(reminderNotificationSyncProvider);
 
     // The router's own redirect already sends a signed-out user back to /auth/phone (see
     // app_router.dart) — this listener adds the missing piece: telling them *why*, distinguishing

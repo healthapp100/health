@@ -1,8 +1,10 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/brand.dart';
 import 'core/offline/offline_queue_provider.dart';
 import 'core/router/app_router.dart';
 import 'core/supabase/supabase_client.dart';
@@ -61,11 +63,27 @@ class HealthcarePlatformApp extends ConsumerWidget {
 
     return MaterialApp.router(
       scaffoldMessengerKey: _scaffoldMessengerKey,
-      title: 'Healthcare Platform',
+      title: appName,
+      scrollBehavior: const _AppScrollBehavior(),
+      themeMode: ThemeMode.system,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       routerConfig: router,
     );
   }
+}
+
+/// Lets a mouse or trackpad drag-scroll lists (the default on web only allows touch), and keeps
+/// scrollbars visible on desktop so long screens are discoverable.
+class _AppScrollBehavior extends MaterialScrollBehavior {
+  const _AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+      };
 }

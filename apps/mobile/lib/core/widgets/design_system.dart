@@ -1,16 +1,461 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/enums.dart';
 import '../theme/app_theme.dart';
 
-/// Shared visual primitives introduced in the world-class-redesign pass: skeleton loaders
-/// (replacing bare spinners), status chips (color-coded state at a glance — appointment/lab
-/// order status, medicine adherence), a reusable section header, and a compact sparkline for
-/// vitals trends. Every feature screen should build from these rather than one-off widgets, so
-/// the app reads as one coherent design system instead of six differently-styled tabs.
+/// The app's shared building blocks. Screens compose these instead of styling Material widgets
+/// by hand, so every tab reads as one printed, calm interface: hairline rules, serif numerals,
+/// sparse colour, and motion that is short and respects the OS "reduce motion" setting.
 
-/// A single shimmering placeholder bar — the building block for skeleton loading states.
+// ---------------------------------------------------------------------------------------------
+// Signature motif: the pulse line
+// ---------------------------------------------------------------------------------------------
+
+/// A single flat line with one heartbeat blip. It is the app's quiet signature: it underlines
+/// page titles, stands in for spinners and illustrates empty states. When [animate] is true it
+/// draws itself once (or loops, for [loop]) unless the user asked for reduced motion.
+class PulseLine extends StatefulWidget {
+  final double width;
+  final double height;
+  final Color? color;
+  final double strokeWidth;
+  final bool animate;
+  final bool loop;
+
+  const PulseLine({
+    super.key,
+    this.width = double.infinity,
+    this.height = 20,
+    this.color,
+    this.strokeWidth = 1.6,
+    this.animate = true,
+    this.loop = false,
+  });
+
+  @override
+  State<PulseLine> createState() => _PulseLineState();
+}
+
+class _PulseLineState extends State<PulseLine> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: widget.loop ? const Duration(milliseconds: 1800) : Motion.slow * 2,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!widget.animate || Motion.reduce(context)) {
+      _controller.value = 1;
+    } else if (!_controller.isAnimating && _controller.value == 0) {
+      widget.loop ? _controller.repeat() : _controller.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.color ?? Palette.of(context).hairline;
+    return ExcludeSemantics(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = widget.width.isFinite
+              ? widget.width
+              : (constraints.maxWidth.isFinite ? constraints.maxWidth : 320.0);
+          return AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) => CustomPaint(
+              size: Size(width, widget.height),
+              painter: _PulsePainter(
+                progress: Curves.easeInOutCubic.transform(_controller.value),
+                color: color,
+                strokeWidth: widget.strokeWidth,
+                loop: widget.loop,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PulsePainter extends CustomPainter {
+  final double progress;
+  final Color color;
+  final double strokeWidth;
+  final bool loop;
+  _PulsePainter({
+    required this.progress,
+    required this.color,
+    required this.strokeWidth,
+    required this.loop,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final mid = size.height / 2;
+    final amp = size.height * 0.46;
+    // The blip sits about a third of the way along; the rest is a straight baseline.
+    final bx = w * 0.32;
+    final u = math.min(w * 0.18, 70.0);
+    final path = Path()
+      ..moveTo(0, mid)
+      ..lineTo(bx - u * 0.55, mid)
+      ..lineTo(bx - u * 0.35, mid - amp * 0.28)
+      ..lineTo(bx - u * 0.15, mid)
+      ..lineTo(bx, mid)
+      ..lineTo(bx + u * 0.12, mid + amp * 0.35)
+      ..lineTo(bx + u * 0.3, mid - amp)
+      ..lineTo(bx + u * 0.5, mid + amp * 0.55)
+      ..lineTo(bx + u * 0.64, mid)
+      ..lineTo(bx + u * 0.9, mid)
+      ..lineTo(bx + u * 1.1, mid - amp * 0.22)
+      ..lineTo(bx + u * 1.3, mid)
+      ..lineTo(w, mid);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final metric = path.computeMetrics().first;
+    if (loop) {
+      // A short bright segment travelling along a faint full line.
+      canvas.drawPath(path, paint..color = color.withValues(alpha: 0.25));
+      final len = metric.length;
+      final head = len * progress;
+      final tail = math.max(0.0, head - len * 0.28);
+      canvas.drawPath(metric.extractPath(tail, head), paint..color = color);
+    } else {
+      canvas.drawPath(metric.extractPath(0, metric.length * progress), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PulsePainter old) =>
+      old.progress != progress || old.color != color || old.strokeWidth != strokeWidth;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Typography helpers
+// ---------------------------------------------------------------------------------------------
+
+/// Small uppercase label that sits above a heading or a value. Editorial, not decorative.
+class Overline extends StatelessWidget {
+  final String text;
+  final Color? color;
+  const Overline(this.text, {super.key, this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Text(
+      text.toUpperCase(),
+      style: theme.textTheme.labelSmall?.copyWith(
+        letterSpacing: 1.3,
+        fontWeight: FontWeight.w700,
+        color: color ?? Palette.of(context).inkMuted,
+      ),
+    );
+  }
+}
+
+/// Top-of-screen title block for tab roots and full pages: optional overline, a large serif
+/// title, an optional line of supporting text and the pulse line drawn underneath.
+class PageHeader extends StatelessWidget {
+  final String? overline;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final EdgeInsetsGeometry padding;
+  final bool showPulse;
+
+  const PageHeader({
+    super.key,
+    this.overline,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    this.padding = const EdgeInsets.fromLTRB(20, 20, 20, 8),
+    this.showPulse = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (overline != null) ...[Overline(overline!), const SizedBox(height: 6)],
+                    Semantics(
+                      header: true,
+                      child: Text(title, style: theme.textTheme.headlineMedium),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle!,
+                        style: theme.textTheme.bodyMedium?.copyWith(color: Palette.of(context).inkMuted),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (trailing != null) trailing!,
+            ],
+          ),
+          if (showPulse) ...[
+            const SizedBox(height: 14),
+            const PulseLine(height: 16),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Surfaces and interaction
+// ---------------------------------------------------------------------------------------------
+
+/// A surface that responds to a mouse and to the keyboard as well as to touch: the border
+/// darkens and the fill lifts on hover, a turmeric ring shows on keyboard focus, and the press
+/// state sinks by a pixel. Touch users just see the ripple.
+class HoverSurface extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final EdgeInsetsGeometry padding;
+  final BorderRadius borderRadius;
+  final Color? color;
+  final bool bordered;
+  final String? semanticLabel;
+
+  const HoverSurface({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.padding = EdgeInsets.zero,
+    this.borderRadius = const BorderRadius.all(Radius.circular(12)),
+    this.color,
+    this.bordered = true,
+    this.semanticLabel,
+  });
+
+  @override
+  State<HoverSurface> createState() => _HoverSurfaceState();
+}
+
+class _HoverSurfaceState extends State<HoverSurface> {
+  bool _hovered = false;
+  bool _focused = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final interactive = widget.onTap != null || widget.onLongPress != null;
+    final base = widget.color ?? p.raised;
+    final fill = _hovered && interactive ? Color.lerp(base, p.pine, 0.045)! : base;
+    final borderColor = _focused
+        ? p.turmeric
+        : _hovered && interactive
+            ? p.inkMuted.withValues(alpha: 0.55)
+            : p.hairline;
+
+    final body = AnimatedContainer(
+      duration: Motion.fast,
+      curve: Motion.curve,
+      transform: Matrix4.translationValues(0, _pressed ? 1 : 0, 0),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: widget.borderRadius,
+        border: widget.bordered || _focused
+            ? Border.all(color: borderColor, width: _focused ? 2 : 1)
+            : null,
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: widget.borderRadius,
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          onHighlightChanged: (v) => setState(() => _pressed = v),
+          child: Padding(padding: widget.padding, child: widget.child),
+        ),
+      ),
+    );
+
+    if (!interactive) return body;
+    return Semantics(
+      button: true,
+      label: widget.semanticLabel,
+      container: widget.semanticLabel != null,
+      excludeSemantics: widget.semanticLabel != null,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (v) => setState(() => _hovered = v),
+        onShowFocusHighlight: (v) => setState(() => _focused = v),
+        child: body,
+      ),
+    );
+  }
+}
+
+/// The standard content block: raised paper, hairline border, 12px corners. Use instead of
+/// `Card` + `Padding` when a block is read as one unit.
+class AppCard extends StatelessWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final EdgeInsetsGeometry padding;
+  final Color? color;
+  final String? semanticLabel;
+
+  const AppCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.padding = const EdgeInsets.all(16),
+    this.color,
+    this.semanticLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return HoverSurface(
+      onTap: onTap,
+      padding: padding,
+      color: color,
+      semanticLabel: semanticLabel,
+      child: child,
+    );
+  }
+}
+
+/// A grouped list: one bordered block whose rows are separated by hairlines, instead of a stack
+/// of separate cards. Far calmer to scan than repeated boxes.
+class RuledList extends StatelessWidget {
+  final List<Widget> children;
+  final EdgeInsetsGeometry margin;
+  const RuledList({super.key, required this.children, this.margin = EdgeInsets.zero});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Padding(
+      padding: margin,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: p.raised,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: p.hairline),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: Column(
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) Divider(height: 1, color: p.hairline),
+                children[i],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One row inside a [RuledList] (or anywhere): title, optional subtitle, optional trailing.
+class RuledRow extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final Widget? leading;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final bool destructive;
+
+  const RuledRow({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.leading,
+    this.trailing,
+    this.onTap,
+    this.destructive = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final p = Palette.of(context);
+    final row = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 14)],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(color: destructive ? p.brick : p.ink),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(subtitle!, style: theme.textTheme.bodySmall),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+          if (trailing == null && onTap != null)
+            Icon(Icons.chevron_right, size: 20, color: p.inkMuted),
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return InkWell(
+      onTap: onTap,
+      hoverColor: p.pine.withValues(alpha: 0.05),
+      child: row,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Loading
+// ---------------------------------------------------------------------------------------------
+
+/// A single placeholder bar, the building block of skeleton loading states. The shimmer is a
+/// slow breathe between two paper tones, and is still when reduced motion is requested.
 class SkeletonLine extends StatefulWidget {
   final double width;
   final double height;
@@ -20,7 +465,7 @@ class SkeletonLine extends StatefulWidget {
     super.key,
     this.width = double.infinity,
     this.height = 14,
-    this.borderRadius = const BorderRadius.all(Radius.circular(6)),
+    this.borderRadius = const BorderRadius.all(Radius.circular(5)),
   });
 
   @override
@@ -33,8 +478,17 @@ class _SkeletonLineState extends State<SkeletonLine> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))
-      ..repeat(reverse: true);
+    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (Motion.reduce(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
   }
 
   @override
@@ -45,63 +499,58 @@ class _SkeletonLineState extends State<SkeletonLine> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    final base = Theme.of(context).colorScheme.surfaceContainerHighest;
-    final highlight = Theme.of(context).colorScheme.surface;
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) => Container(
-        width: widget.width,
-        height: widget.height,
-        decoration: BoxDecoration(
-          borderRadius: widget.borderRadius,
-          color: Color.lerp(base, highlight, _controller.value),
+    final p = Palette.of(context);
+    return ExcludeSemantics(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) => Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            borderRadius: widget.borderRadius,
+            color: Color.lerp(p.sunken, p.hairline, _controller.value * 0.6),
+          ),
         ),
       ),
     );
   }
 }
 
-/// A card-shaped skeleton matching the app's standard `ListTile`-in-`Card` rhythm, so loading
-/// states preview the shape of the content that's about to arrive instead of a spinner that
-/// tells the user nothing about what to expect.
+/// A skeleton shaped like a list row, so loading previews the layout that is about to arrive.
 class SkeletonCard extends StatelessWidget {
   final bool withLeadingCircle;
   const SkeletonCard({super.key, this.withLeadingCircle = true});
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            if (withLeadingCircle) ...[
-              const SkeletonLine(
-                width: 40,
-                height: 40,
-                borderRadius: BorderRadius.all(Radius.circular(20)),
-              ),
-              const SizedBox(width: 16),
-            ],
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SkeletonLine(width: 160),
-                  SizedBox(height: 8),
-                  SkeletonLine(width: 100, height: 12),
-                ],
-              ),
+    return AppCard(
+      child: Row(
+        children: [
+          if (withLeadingCircle) ...[
+            const SkeletonLine(
+              width: 40,
+              height: 40,
+              borderRadius: BorderRadius.all(Radius.circular(8)),
             ),
+            const SizedBox(width: 16),
           ],
-        ),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonLine(width: 160),
+                SizedBox(height: 10),
+                SkeletonLine(width: 100, height: 11),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// A short vertical list of [SkeletonCard]s — drop-in replacement for `LoadingState()` on any
-/// list-shaped screen (appointments, articles, lab orders).
+/// A short vertical list of [SkeletonCard]s, the drop-in loading state for list screens.
 class SkeletonList extends StatelessWidget {
   final int count;
   const SkeletonList({super.key, this.count = 3});
@@ -120,10 +569,13 @@ class SkeletonList extends StatelessWidget {
   }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Status
+// ---------------------------------------------------------------------------------------------
+
 enum StatusTone { success, warning, danger, info, neutral }
 
-/// Central status→tone mapping so every screen colors the same status the same way, instead of
-/// each screen inventing its own color logic (or, as before, no color logic at all).
+/// Central status to tone mapping so every screen colours the same status the same way.
 StatusTone appointmentStatusTone(AppointmentStatus status) => switch (status) {
       AppointmentStatus.requested => StatusTone.warning,
       AppointmentStatus.confirmed => StatusTone.info,
@@ -158,11 +610,9 @@ String labOrderStatusLabel(LabOrderStatus status) => switch (status) {
       LabOrderStatus.cancelled => 'Cancelled',
     };
 
-/// Color-coded status-at-a-glance chip. Colors are drawn from the theme's semantic slots
-/// (error/tertiary/[SemanticColors]) rather than hardcoded hex, so this stays correct — and
-/// keeps passing WCAG AA contrast — in dark mode automatically. Never relies on color alone:
-/// the text label always ships alongside the color, so color-blind users aren't excluded
-/// (WCAG 1.4.1).
+/// Status shown as a coloured dot plus a text label in a quiet bordered tag. The words always
+/// ship with the colour, so it never relies on colour alone (WCAG 1.4.1), and both come from
+/// theme tokens so contrast holds in dark mode.
 class StatusChip extends StatelessWidget {
   final String label;
   final StatusTone tone;
@@ -170,37 +620,54 @@ class StatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final semantic = Theme.of(context).extension<SemanticColors>();
-    final (bg, fg) = switch (tone) {
-      StatusTone.success => (scheme.tertiaryContainer, scheme.onTertiaryContainer),
-      StatusTone.warning => (
-          semantic?.warningContainer ?? scheme.surfaceContainerHighest,
-          semantic?.onWarningContainer ?? scheme.onSurfaceVariant,
-        ),
-      StatusTone.danger => (scheme.errorContainer, scheme.onErrorContainer),
-      StatusTone.info => (scheme.secondaryContainer, scheme.onSecondaryContainer),
-      StatusTone.neutral => (scheme.surfaceContainerHighest, scheme.onSurfaceVariant),
+    final p = Palette.of(context);
+    final (dot, tint) = switch (tone) {
+      StatusTone.success => (p.moss, p.mossSoft),
+      StatusTone.warning => (p.turmeric, p.turmericSoft),
+      StatusTone.danger => (p.brick, p.brickSoft),
+      StatusTone.info => (p.sky, p.skySoft),
+      StatusTone.neutral => (p.inkMuted, p.sunken),
     };
     return Semantics(
       label: 'Status: $label',
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
-        child: Text(
-          label,
-          style: Theme.of(context)
-              .textTheme
-              .labelSmall
-              ?.copyWith(color: fg, fontWeight: FontWeight.w600),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: tint.withValues(alpha: 0.7),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: p.ink,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Reusable "Title … See all" row used at the top of every dashboard section, replacing the
-/// per-screen private `_SectionHeader` copies that existed on Home only.
+// ---------------------------------------------------------------------------------------------
+// Sections, metrics, empty states
+// ---------------------------------------------------------------------------------------------
+
+/// Section title in the editorial style: an overline that runs into a hairline, with an
+/// optional "See all" link at the far end.
 class SectionHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
@@ -210,30 +677,43 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      padding: const EdgeInsets.only(bottom: 12, top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium),
-                if (subtitle != null)
-                  Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
+          Row(
+            children: [
+              Semantics(header: true, child: Overline(title, color: p.ink)),
+              const SizedBox(width: 12),
+              Expanded(child: Divider(height: 1, color: p.hairline)),
+              if (onSeeAll != null) ...[
+                const SizedBox(width: 4),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  onPressed: onSeeAll,
+                  child: const Text('See all'),
+                ),
               ],
-            ),
+            ],
           ),
-          if (onSeeAll != null) TextButton(onPressed: onSeeAll, child: const Text('See all')),
+          if (subtitle != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
+            ),
         ],
       ),
     );
   }
 }
 
-/// Minimal axis-free line chart for a compact trend indicator inside a stat card — distinct from
-/// the full [LineChart] on the Track screen's expanded view, which keeps its own axes/legend.
+/// Axis-free trend line for a metric tile: a thin stroke with the latest reading marked by a
+/// dot, no fill. Distinct from the full chart on the Track screen, which keeps axes.
 class Sparkline extends StatelessWidget {
   final List<double> values;
   final Color color;
@@ -245,6 +725,7 @@ class Sparkline extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final spots = values.asMap().entries.map((e) => FlSpot(e.key.toDouble(), e.value)).toList();
+    final lastIndex = spots.length - 1;
     return LineChart(
       LineChartData(
         gridData: const FlGridData(show: false),
@@ -255,10 +736,20 @@ class Sparkline extends StatelessWidget {
           LineChartBarData(
             spots: spots,
             isCurved: true,
-            barWidth: 2,
-            dotData: const FlDotData(show: false),
+            curveSmoothness: 0.2,
+            preventCurveOverShooting: true,
+            barWidth: 1.8,
             color: color,
-            belowBarData: BarAreaData(show: true, color: color.withValues(alpha: 0.12)),
+            dotData: FlDotData(
+              show: true,
+              checkToShowDot: (spot, _) => spot.x == lastIndex,
+              getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+                radius: 3.5,
+                color: color,
+                strokeWidth: 2,
+                strokeColor: Palette.of(context).raised,
+              ),
+            ),
           ),
         ],
       ),
@@ -266,9 +757,8 @@ class Sparkline extends StatelessWidget {
   }
 }
 
-/// A compact stat tile — icon, value + unit, an optional sparkline, and a status chip. This is
-/// the core "glanceable health metric" pattern used on Home and the Track summary row, replacing
-/// bare `ListTile`s for anything numeric.
+/// A glanceable metric: small overline label, the value as a large serif numeral with its unit
+/// beside it, a hairline trend and an optional status. No icon bubble; the number is the hero.
 class MetricSummaryCard extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -293,8 +783,8 @@ class MetricSummaryCard extends StatelessWidget {
     this.onTap,
   });
 
-  /// A trend sparkline conveys "rising/falling" visually, which a screen-reader user can't see —
-  /// so the merged semantic label spells that out in words instead of leaving the metric mute.
+  /// A trend line says "rising" or "falling" visually, which a screen-reader user cannot see, so
+  /// the merged semantic label spells it out in words.
   String? get _trendDirection {
     if (trend == null || trend!.length < 2) return null;
     final delta = trend!.last - trend!.first;
@@ -312,66 +802,48 @@ class MetricSummaryCard extends StatelessWidget {
       if (_trendDirection != null) _trendDirection!,
     ].join(', ');
 
-    return Card(
-      child: Semantics(
-        label: semanticLabel,
-        button: onTap != null,
-        excludeSemantics: true,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: accentColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(icon, color: accentColor, size: 20),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        label,
-                        style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w500),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (statusLabel != null)
-                      StatusChip(label: statusLabel!, tone: statusTone ?? StatusTone.neutral),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(value, style: theme.textTheme.headlineMedium),
-                    const SizedBox(width: 4),
-                    Text(unit, style: theme.textTheme.bodyMedium),
-                  ],
-                ),
-                if (trend != null && trend!.length >= 2) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(height: 32, child: Sparkline(values: trend!, color: accentColor)),
-                ],
-              ],
-            ),
+    return AppCard(
+      onTap: onTap,
+      semanticLabel: semanticLabel,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Overline(label)),
+              if (statusLabel != null)
+                StatusChip(label: statusLabel!, tone: statusTone ?? StatusTone.neutral),
+            ],
           ),
-        ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(value, style: theme.textTheme.displaySmall),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  unit,
+                  style: theme.textTheme.bodySmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          if (trend != null && trend!.length >= 2) ...[
+            const SizedBox(height: 10),
+            SizedBox(height: 30, child: Sparkline(values: trend!, color: accentColor)),
+          ],
+        ],
       ),
     );
   }
 }
 
-/// Richer empty state with an optional primary action — used where an empty list is an
-/// invitation to act (log a vital, book a call) rather than a dead end.
+/// Empty state with an optional primary action. A resting pulse line stands in for the usual
+/// big icon in a circle: it says "nothing yet" without looking like every other app.
 class ActionableEmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -393,40 +865,41 @@ class ActionableEmptyState extends StatelessWidget {
     final theme = Theme.of(context);
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.primaryContainer.withValues(alpha: 0.4),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, size: 40, color: theme.colorScheme.primary),
-            ),
-            const SizedBox(height: 16),
-            Text(title, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
-            if (subtitle != null) ...[
-              const SizedBox(height: 4),
-              Text(subtitle!, style: theme.textTheme.bodyMedium, textAlign: TextAlign.center),
+        padding: const EdgeInsets.all(28),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(width: 180, child: PulseLine(height: 28)),
+              const SizedBox(height: 20),
+              Text(title, style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
+              if (subtitle != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  subtitle!,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: Palette.of(context).inkMuted),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 20),
+                FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+              ],
             ],
-            if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 16),
-              FilledButton.tonal(onPressed: onAction, child: Text(actionLabel!)),
-            ],
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Wraps a list item in a staggered fade + slide-up entrance — applied once per item at
-/// construction (each item's [index] offsets its delay), so a freshly-loaded list animates in
-/// as a cascade rather than popping onto the screen all at once. Runs once per widget lifetime
-/// (not on every rebuild) since it's keyed to the item's own State, matching how a real list
-/// reveal should read only the first time content appears.
+// ---------------------------------------------------------------------------------------------
+// Motion
+// ---------------------------------------------------------------------------------------------
+
+/// Staggered fade and short rise for list items, run once per item. Delay is capped so a long
+/// list never leaves its last rows waiting, and nothing moves when reduced motion is on.
 class AnimatedListEntry extends StatefulWidget {
   final int index;
   final Widget child;
@@ -440,16 +913,27 @@ class _AnimatedListEntryState extends State<AnimatedListEntry> with SingleTicker
   late final AnimationController _controller;
   late final Animation<double> _fade;
   late final Animation<Offset> _slide;
+  bool _started = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 320));
-    final curved = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
+    final curved = CurvedAnimation(parent: _controller, curve: Motion.curve);
     _fade = curved;
-    _slide = Tween(begin: const Offset(0, 0.08), end: Offset.zero).animate(curved);
-    // Cap the stagger so a long list doesn't leave the last items waiting seconds to appear.
-    final delayMs = (widget.index * 40).clamp(0, 320);
+    _slide = Tween(begin: const Offset(0, 0.06), end: Offset.zero).animate(curved);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (Motion.reduce(context)) {
+      _controller.value = 1;
+      return;
+    }
+    final delayMs = (widget.index * 35).clamp(0, 280);
     Future.delayed(Duration(milliseconds: delayMs), () {
       if (mounted) _controller.forward();
     });
@@ -470,17 +954,16 @@ class _AnimatedListEntryState extends State<AnimatedListEntry> with SingleTicker
   }
 }
 
-/// A primary action button that morphs into a checkmark + "Done" on success instead of relying
-/// on a SnackBar alone — gives the tap itself a visible result. [onPressed] should return `true`
-/// on success (shows the checkmark) or `false`/throw on failure (button just resets; the caller's
-/// existing SnackBar error handling still applies).
+/// A primary action that turns into a tick and a short confirmation on success, so the tap
+/// itself has a visible result. [onPressed] returns `true` on success.
 class AnimatedConfirmButton extends StatefulWidget {
   final String label;
   final String successLabel;
   final Future<bool> Function() onPressed;
   final bool enabled;
-  /// Called after the checkmark has been shown — e.g. to close the sheet it lives in, once the
-  /// user actually saw confirmation rather than the sheet vanishing the instant they tapped.
+
+  /// Called after the tick has been shown, e.g. to close the sheet the button lives in, once the
+  /// person has actually seen the confirmation.
   final VoidCallback? onSuccessComplete;
 
   const AnimatedConfirmButton({
@@ -526,14 +1009,17 @@ class _AnimatedConfirmButtonState extends State<AnimatedConfirmButton> {
     return FilledButton(
       onPressed: (widget.enabled && _phase == _ButtonPhase.idle) ? _handleTap : null,
       child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 200),
+        duration: Motion.fast,
         child: switch (_phase) {
           _ButtonPhase.idle => Text(widget.label, key: const ValueKey('idle')),
-          _ButtonPhase.loading => const SizedBox(
-              key: ValueKey('loading'),
+          _ButtonPhase.loading => SizedBox(
+              key: const ValueKey('loading'),
               height: 20,
               width: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Theme.of(context).colorScheme.onPrimary,
+              ),
             ),
           _ButtonPhase.success => Row(
               key: const ValueKey('success'),

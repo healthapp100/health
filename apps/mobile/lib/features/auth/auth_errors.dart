@@ -4,7 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Turns whatever a sign-in call threw into one sentence a patient can act on. Raw exception
 /// text ("AuthException(message: ..., statusCode: 400)") is never shown to a user.
-String friendlyAuthError(Object error, {String fallback = 'Something went wrong. Please try again.'}) {
+String friendlyAuthError(Object error, {String fallback = 'We could not complete that. Try again in a moment.'}) {
   final text = error.toString();
   if (error is TimeoutException || text.contains('SocketException') || text.contains('ClientException')) {
     return 'No internet connection. Check your network and try again.';
@@ -16,10 +16,10 @@ String friendlyAuthError(Object error, {String fallback = 'Something went wrong.
       return 'Too many attempts. Please wait a minute before trying again.';
     }
     if (message.contains('invalid login credentials')) {
-      return 'That email and password don’t match. Check them or use “Forgot password”.';
+      return 'That email and password do not match. Check them or choose Forgot password.';
     }
     if (message.contains('email not confirmed')) {
-      return 'Please confirm your email first — check your inbox for the link.';
+      return 'Confirm your email first. The link is in your inbox.';
     }
     if (message.contains('token has expired') ||
         message.contains('invalid') && message.contains('token') ||
@@ -36,9 +36,9 @@ String friendlyAuthError(Object error, {String fallback = 'Something went wrong.
       return 'New sign-ups are currently turned off.';
     }
     if (message.contains('unsupported phone provider') || message.contains('sms')) {
-      return 'We couldn’t send the SMS code right now. Try signing in with email instead.';
+      return 'We could not send the SMS code. Try signing in with email instead.';
     }
-    return error.message.isNotEmpty ? error.message : fallback;
+    return fallback;
   }
   return fallback;
 }

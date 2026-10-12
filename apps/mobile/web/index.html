@@ -22,7 +22,9 @@
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#F5F1E8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111915" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-title" content="Healthcare Platform">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
@@ -31,8 +33,36 @@
 
   <title>Healthcare Platform</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { margin: 0; height: 100%; background: #F5F1E8; }
+    @media (prefers-color-scheme: dark) { html, body { background: #111915; } }
+    #boot {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: #F5F1E8; transition: opacity .3s ease; z-index: 10;
+    }
+    @media (prefers-color-scheme: dark) { #boot { background: #111915; } }
+    #boot svg { width: 160px; height: 36px; overflow: visible; }
+    #boot path {
+      fill: none; stroke: #1D5B4F; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+      stroke-dasharray: 300; stroke-dashoffset: 300; animation: draw 1.6s ease-in-out infinite;
+    }
+    @media (prefers-color-scheme: dark) { #boot path { stroke: #86C9B4; } }
+    @media (prefers-reduced-motion: reduce) { #boot path { animation: none; stroke-dashoffset: 0; } }
+    @keyframes draw { 0% { stroke-dashoffset: 300; } 60%, 100% { stroke-dashoffset: 0; } }
+  </style>
 </head>
 <body>
+  <div id="boot" aria-hidden="true">
+    <svg viewBox="0 0 160 36"><path d="M0 18 H52 L58 13 L64 18 H72 L77 24 L84 4 L91 27 L96 18 H112 L118 14 L124 18 H160"/></svg>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var b = document.getElementById('boot');
+      if (!b) return;
+      b.style.opacity = '0';
+      setTimeout(function () { b.remove(); }, 350);
+    });
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader

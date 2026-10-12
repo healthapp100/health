@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/design_system.dart';
 import '../../profile/profile_providers.dart';
 import '../shared/patient_picker.dart';
@@ -9,11 +10,12 @@ import 'care_ops_logic.dart';
 import 'care_ops_models.dart';
 import 'care_ops_providers.dart';
 import 'care_ops_widgets.dart';
+import 'ops_widgets.dart';
 
 final _dayFormat = DateFormat('EEE, d MMM y');
 
-const _rlsMessage = 'You can only write plans for patients you are assigned to - '
-    'ask an admin to schedule a check-in with them first.';
+const _rlsMessage = 'You can only write plans for patients you are assigned to. '
+    'Ask an admin to schedule a check-in with them first.';
 
 Future<void> _refresh(BuildContext context, WidgetRef ref) async {
   try {
@@ -27,11 +29,7 @@ class MealPlansTab extends ConsumerWidget {
   const MealPlansTab({super.key});
 
   Future<void> _openForm(BuildContext context, WidgetRef ref, {MealPlanRow? existing}) async {
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _MealPlanSheet(existing: existing),
-    );
+    final saved = await showOpsSheet<bool>(context, (_) => _MealPlanSheet(existing: existing));
     if (saved == true && context.mounted) await _refresh(context, ref);
   }
 
@@ -40,8 +38,8 @@ class MealPlansTab extends ConsumerWidget {
       context,
       title: 'Delete meal plan?',
       message: "${row.patientLabel}'s plan for ${_dayFormat.format(row.plan.planDate)} will be "
-          'permanently deleted. This cannot be undone.',
-      confirmLabel: 'Delete',
+          'deleted for good. This cannot be undone.',
+      confirmLabel: 'Delete plan',
     );
     if (!ok || !context.mounted) return;
     try {
@@ -70,34 +68,48 @@ class MealPlansTab extends ConsumerWidget {
         onLoadMore: notifier.loadMore,
         emptyIcon: Icons.restaurant_menu_outlined,
         emptyTitle: 'No meal plans yet',
+        emptySubtitle: 'Plans you write for your patients appear here.',
         itemBuilder: (context, row, index) {
           final p = row.plan;
+          final theme = Theme.of(context);
           final meals = [
             if ((p.breakfast ?? '').isNotEmpty) 'Breakfast: ${p.breakfast}',
             if ((p.lunch ?? '').isNotEmpty) 'Lunch: ${p.lunch}',
             if ((p.dinner ?? '').isNotEmpty) 'Dinner: ${p.dinner}',
           ];
-          return AnimatedListEntry(
-            index: index,
-            child: Card(
-              child: ListTile(
-                onTap: () => _openForm(context, ref, existing: row),
-                title: Text(row.patientLabel),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(_dayFormat.format(p.planDate)),
-                    for (final line in meals)
-                      Text(line, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ],
+          return LedgerRow(
+            padding: const EdgeInsets.fromLTRB(20, 12, 8, 12),
+            semanticLabel: '${row.patientLabel}, ${_dayFormat.format(p.planDate)}',
+            onTap: () => _openForm(context, ref, existing: row),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(row.patientLabel, style: theme.textTheme.titleSmall),
+                      const SizedBox(height: 2),
+                      Text(
+                        _dayFormat.format(p.planDate),
+                        style: tabularStyle(theme.textTheme.bodySmall),
+                      ),
+                      for (final line in meals)
+                        Text(
+                          line,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
                 ),
-                isThreeLine: meals.isNotEmpty,
-                trailing: IconButton(
+                IconButton(
                   tooltip: 'Delete plan',
-                  icon: const Icon(Icons.delete_outline),
+                  icon: Icon(Icons.delete_outline, color: Palette.of(context).inkMuted),
                   onPressed: () => _delete(context, ref, row),
                 ),
-              ),
+              ],
             ),
           );
         },
@@ -153,7 +165,7 @@ class _MealPlanSheetState extends ConsumerState<_MealPlanSheet> {
       return false;
     }
     if (me == null) {
-      showCareMessage(context, 'Your profile has not loaded yet. Try again.');
+      showCareMessage(context, 'Your profile has not loaded yet. Try again in a moment.');
       return false;
     }
     final texts = [_breakfast.text, _lunch.text, _dinner.text, _notes.text];
@@ -228,7 +240,7 @@ class _MealPlanSheetState extends ConsumerState<_MealPlanSheet> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
-              'One plan per patient per day - saving again for the same day replaces it.',
+              'One plan per patient per day. Saving again for the same day replaces it.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           )

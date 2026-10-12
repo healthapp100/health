@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/supabase/supabase_client.dart';
+import '../../../core/widgets/design_system.dart';
+import '../../../core/widgets/state_widgets.dart';
+import 'admin_widgets.dart';
 
 /// The minimum a staff screen needs to name a patient — never the whole profile.
 class PatientSummary {
@@ -46,6 +49,7 @@ Future<PatientSummary?> showPatientPicker(BuildContext context) {
   return showModalBottomSheet<PatientSummary>(
     context: context,
     isScrollControlled: true,
+    showDragHandle: true,
     builder: (context) => const _PatientPickerSheet(),
   );
 }
@@ -109,47 +113,42 @@ class _PatientPickerSheetState extends ConsumerState<_PatientPickerSheet> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-      ),
+      padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.viewInsetsOf(context).bottom + 20),
       child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.6,
+        height: MediaQuery.sizeOf(context).height * 0.6,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Choose a patient', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              onChanged: _onChanged,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                labelText: 'Search by name, phone or email',
-              ),
-            ),
+            SearchField(controller: _controller, autofocus: true, onChanged: _onChanged),
             const SizedBox(height: 8),
             Expanded(
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const LoadingState()
                   : _error != null
-                      ? Center(child: Text('Could not search. $_error'))
+                      ? ErrorState(
+                          message: humanizeError(_error),
+                          onRetry: () => _search(_controller.text),
+                        )
                       : _results.isEmpty
-                          ? const Center(child: Text('No matching patients.'))
-                          : ListView.builder(
-                              itemCount: _results.length,
-                              itemBuilder: (context, index) {
-                                final patient = _results[index];
-                                return ListTile(
-                                  leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                                  title: Text(patient.displayName),
-                                  subtitle: Text(patient.contactLine),
-                                  onTap: () => Navigator.of(context).pop(patient),
-                                );
-                              },
+                          ? const EmptyState(
+                              icon: Icons.person_search_outlined,
+                              title: 'No matching patients',
+                              subtitle: 'Try a different name, phone or email.',
+                            )
+                          : SingleChildScrollView(
+                              child: RuledList(
+                                children: [
+                                  for (final patient in _results)
+                                    RuledRow(
+                                      title: patient.displayName,
+                                      subtitle:
+                                          patient.contactLine.isEmpty ? null : patient.contactLine,
+                                      onTap: () => Navigator.of(context).pop(patient),
+                                    ),
+                                ],
+                              ),
                             ),
             ),
           ],

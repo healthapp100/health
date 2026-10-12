@@ -1,84 +1,88 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/design_system.dart';
-import '../../core/widgets/responsive.dart';
-import '../../core/widgets/state_widgets.dart';
 import 'services_providers.dart';
+import 'services_widgets.dart';
 
 class HealthKitsScreen extends ConsumerWidget {
   const HealthKitsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final entriesAsync = ref.watch(healthKitDirectoryProvider);
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Health Kit Support')),
-      body: ResponsiveContent(
-        child: entriesAsync.when(
-          data: (entries) {
-            if (entries.isEmpty) {
-              return const EmptyState(
-                icon: Icons.fitness_center_outlined,
-                title: 'No devices listed yet',
-              );
-            }
-            return ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: entries.length,
-              itemBuilder: (context, index) {
-                final entry = entries[index];
-                return AnimatedListEntry(
-                  index: index,
-                  child: Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.fitness_center_outlined),
-                      title: Text(entry.name),
-                      subtitle: Text(
-                        [
-                          if (entry.supplierName != null) entry.supplierName!,
-                          if (entry.description != null) entry.description!,
-                        ].join(' · '),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: entry.purchaseLink != null
-                          ? OutlinedButton(
-                              onPressed: () async {
-                                await launchUrl(Uri.parse(entry.purchaseLink!));
-                              },
-                              child: const Text('Buy'),
-                            )
-                          : null,
-                      onTap: entry.instructions == null
-                          ? null
-                          : () => showDialog(
-                                context: context,
-                                builder: (context) => AlertDialog(
-                                  title: Text(entry.name),
-                                  content: Text(entry.instructions!),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.of(context).pop(),
-                                      child: const Text('Close'),
-                                    ),
-                                  ],
-                                ),
+    final theme = Theme.of(context);
+    final p = Palette.of(context);
+    return ServicesPage(
+      title: 'Health kits',
+      intro: 'Devices and equipment for checking your health at home.',
+      data: ref.watch(healthKitDirectoryProvider),
+      onRetry: () => ref.invalidate(healthKitDirectoryProvider),
+      emptyTitle: 'No devices listed yet',
+      emptySubtitle: 'Recommended devices will appear here once they are added.',
+      builder: (context, entries) => [
+        RuledList(
+          children: [
+            for (var i = 0; i < entries.length; i++)
+              AnimatedListEntry(
+                index: i,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(entries[i].name, style: theme.textTheme.titleLarge),
+                      if (entries[i].supplierName != null) ...[
+                        const SizedBox(height: 2),
+                        Text('From ${entries[i].supplierName}', style: theme.textTheme.bodySmall),
+                      ],
+                      if (entries[i].description != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          entries[i].description!,
+                          style: theme.textTheme.bodyMedium?.copyWith(color: p.inkMuted),
+                        ),
+                      ],
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          if (entries[i].instructions != null)
+                            TextButton(
+                              onPressed: () =>
+                                  _showInstructions(context, entries[i].name, entries[i].instructions!),
+                              child: const Text('How to use'),
+                            ),
+                          if (entries[i].purchaseLink != null && webUri(entries[i].purchaseLink!) != null)
+                            TextButton(
+                              onPressed: () => openExternalLink(
+                                context,
+                                webUri(entries[i].purchaseLink!),
+                                failure: 'Could not open the store link.',
                               ),
-                    ),
+                              child: const Text('View in store'),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
-                );
-              },
-            );
-          },
-          loading: () => const Padding(
-            padding: EdgeInsets.all(16),
-            child: SkeletonList(count: 3),
-          ),
-          error: (e, _) => ErrorState(message: '$e'),
+                ),
+              ),
+          ],
         ),
+      ],
+    );
+  }
+
+  void _showInstructions(BuildContext context, String name, String text) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(name),
+        content: SingleChildScrollView(child: Text(text)),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+        ],
       ),
     );
   }

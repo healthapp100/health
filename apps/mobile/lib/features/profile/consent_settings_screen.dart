@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/service_providers.dart';
+import '../../core/widgets/design_system.dart';
+import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
 import '../../models/consent_record.dart';
 import 'profile_providers.dart';
@@ -13,11 +15,11 @@ class ConsentSettingsScreen extends ConsumerWidget {
   const ConsentSettingsScreen({super.key});
 
   static const _labels = {
-    ConsentType.termsOfService: 'Terms of Service & Privacy Notice',
+    ConsentType.termsOfService: 'Terms of Service and Privacy Notice',
     ConsentType.platformRoleDisclaimer: 'Platform role disclaimer',
     ConsentType.healthDataSharingWithProvider: 'Share health data with providers I consult',
-    ConsentType.reminderComms: 'Appointment & health reminders (SMS/WhatsApp)',
-    ConsentType.marketingComms: 'Product updates & offers (email)',
+    ConsentType.reminderComms: 'Appointment and health reminders (SMS or WhatsApp)',
+    ConsentType.marketingComms: 'Product updates and offers (email)',
   };
 
   Future<void> _handleToggle(
@@ -31,17 +33,16 @@ class ConsentSettingsScreen extends ConsumerWidget {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('This will deactivate your account'),
+          title: const Text('Withdrawing will deactivate your account'),
           content: Text(
-            'You can’t use the app without agreeing to "${_labels[consentType]}". '
-            'Withdrawing this consent means we’ll deactivate your account rather than '
-            'silently removing access to features.',
+            'You cannot use the app without agreeing to "${_labels[consentType]}". '
+            'If you withdraw, we will deactivate your account and sign you out.',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Withdraw & deactivate'),
+              child: const Text('Withdraw and deactivate'),
             ),
           ],
         ),
@@ -58,8 +59,9 @@ class ConsentSettingsScreen extends ConsumerWidget {
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Could not update your preference. $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update your preference. ${humanizeError(e)}')),
+        );
       }
       return;
     }
@@ -72,35 +74,63 @@ class ConsentSettingsScreen extends ConsumerWidget {
     }
   }
 
+  Widget _group(WidgetRef ref, BuildContext context, Map<String, bool> state, List<String> types) {
+    return RuledList(
+      children: [
+        for (final type in types)
+          RuledRow(
+            title: _labels[type] ?? type,
+            trailing: Switch(
+              value: state[type] ?? false,
+              onChanged: (v) => _handleToggle(context, ref, type, v),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final consentStateAsync = ref.watch(consentStateProvider);
+    final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Privacy & consent')),
+      appBar: AppBar(title: const Text('Privacy and consent')),
       body: consentStateAsync.when(
-        data: (state) => ListView(
-          children: [
-            ..._labels.entries.map((entry) {
-              final granted = state[entry.key] ?? false;
-              return SwitchListTile(
-                title: Text(entry.value),
-                value: granted,
-                onChanged: (v) => _handleToggle(context, ref, entry.key, v),
-              );
-            }),
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'See our full Privacy Notice for details on what we collect, why, and how to '
-                'request access, correction, or erasure of your data.',
-                style: TextStyle(fontStyle: FontStyle.italic),
+        data: (state) => ResponsiveContent(
+          maxWidth: 640,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+            children: [
+              const SectionHeader(
+                title: 'Required',
+                subtitle: 'The app cannot run without these. Withdrawing one deactivates your account.',
               ),
-            ),
-          ],
+              _group(ref, context, state, [
+                ConsentType.termsOfService,
+                ConsentType.platformRoleDisclaimer,
+              ]),
+              const SizedBox(height: 24),
+              const SectionHeader(
+                title: 'Optional',
+                subtitle: 'You can change these at any time.',
+              ),
+              _group(ref, context, state, [
+                ConsentType.healthDataSharingWithProvider,
+                ConsentType.reminderComms,
+                ConsentType.marketingComms,
+              ]),
+              const SizedBox(height: 24),
+              Text(
+                'The full Privacy Notice explains what we collect, why, and how to ask for '
+                'access, correction or erasure of your data.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
         ),
         loading: () => const LoadingState(),
-        error: (e, _) => ErrorState(message: '$e'),
+        error: (e, _) => ErrorState(message: humanizeError(e)),
       ),
     );
   }

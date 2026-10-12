@@ -9,6 +9,7 @@ import 'care_ops_logic.dart';
 import 'care_ops_models.dart';
 import 'care_ops_providers.dart';
 import 'care_ops_widgets.dart';
+import 'ops_widgets.dart';
 
 final _whenFormat = DateFormat('EEE, d MMM y · h:mm a');
 
@@ -26,7 +27,7 @@ class AppointmentsTab extends ConsumerWidget {
           ? FloatingActionButton.extended(
               onPressed: () => _openSchedule(context, ref),
               icon: const Icon(Icons.add),
-              label: const Text('Schedule appointment'),
+              label: const Text('Schedule visit'),
             )
           : null,
       body: Column(
@@ -41,12 +42,11 @@ class AppointmentsTab extends ConsumerWidget {
               onRefresh: notifier.refresh,
               onLoadMore: notifier.loadMore,
               emptyIcon: Icons.event_busy_outlined,
-              emptyTitle: 'No appointments',
-              emptySubtitle: filter == null ? null : 'Nothing with this status.',
-              itemBuilder: (context, row, index) => AnimatedListEntry(
-                index: index,
-                child: _AppointmentCard(row: row),
-              ),
+              emptyTitle: filter == null ? 'No visits yet' : 'No visits with this status',
+              emptySubtitle: filter == null
+                  ? 'Scheduled and requested visits appear here.'
+                  : 'Choose All to see every visit.',
+              itemBuilder: (context, row, index) => _AppointmentCard(row: row),
             ),
           ),
         ],
@@ -55,11 +55,7 @@ class AppointmentsTab extends ConsumerWidget {
   }
 
   Future<void> _openSchedule(BuildContext context, WidgetRef ref) async {
-    final created = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => const _ScheduleAppointmentSheet(),
-    );
+    final created = await showOpsSheet<bool>(context, (_) => const _ScheduleAppointmentSheet());
     if (created == true && context.mounted) await _refresh(context, ref);
   }
 }
@@ -80,53 +76,49 @@ class _AppointmentCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final a = row.appointment;
     final theme = Theme.of(context);
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () async {
-          final changed = await showModalBottomSheet<bool>(
-            context: context,
-            isScrollControlled: true,
-            builder: (_) => _AppointmentDetailSheet(row: row),
-          );
-          if (changed == true && context.mounted) await _refresh(context, ref);
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      row.patientLabel,
-                      style: theme.textTheme.titleMedium,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  StatusChip(
-                    label: appointmentStatusLabel(a.status),
-                    tone: appointmentStatusTone(a.status),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text('With ${row.providerLabel} · ${a.mode.name}', style: theme.textTheme.bodyMedium),
-              Text(_whenFormat.format(a.scheduledAt.toLocal()), style: theme.textTheme.bodyMedium),
-              if ((a.reason ?? '').isNotEmpty) ...[
-                const SizedBox(height: 4),
+    return LedgerRow(
+      semanticLabel:
+          '${row.patientLabel}, ${appointmentStatusLabel(a.status)}, ${_whenFormat.format(a.scheduledAt.toLocal())}',
+      onTap: () async {
+        final changed = await showOpsSheet<bool>(context, (_) => _AppointmentDetailSheet(row: row));
+        if (changed == true && context.mounted) await _refresh(context, ref);
+      },
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          WhenCell(when: a.scheduledAt),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  a.reason!,
-                  maxLines: 2,
+                  row.patientLabel,
+                  style: theme.textTheme.titleSmall,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall,
                 ),
+                const SizedBox(height: 2),
+                Text(
+                  'With ${row.providerLabel}, ${a.mode.name}',
+                  style: theme.textTheme.bodySmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if ((a.reason ?? '').isNotEmpty)
+                  Text(
+                    a.reason!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
               ],
-            ],
+            ),
           ),
-        ),
+          const SizedBox(width: 12),
+          StatusDotLabel(
+            label: appointmentStatusLabel(a.status),
+            tone: appointmentStatusTone(a.status),
+          ),
+        ],
       ),
     );
   }
@@ -205,34 +197,27 @@ class _AppointmentDetailSheetState extends ConsumerState<_AppointmentDetailSheet
   Widget build(BuildContext context) {
     final row = widget.row;
     final a = row.appointment;
-    final theme = Theme.of(context);
     return CareSheetFrame(
       title: row.patientLabel,
+      subtitle: _whenFormat.format(a.scheduledAt.toLocal()),
       children: [
-        Row(
-          children: [
-            StatusChip(
-              label: appointmentStatusLabel(a.status),
-              tone: appointmentStatusTone(a.status),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _whenFormat.format(a.scheduledAt.toLocal()),
-                style: theme.textTheme.bodyMedium,
-              ),
-            ),
-          ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: StatusDotLabel(
+            label: appointmentStatusLabel(a.status),
+            tone: appointmentStatusTone(a.status),
+          ),
         ),
-        const SizedBox(height: 8),
-        Text('Provider: ${row.providerLabel} · ${a.mode.name}'),
-        if ((row.patientPhone ?? '').isNotEmpty) Text('Patient phone: ${row.patientPhone}'),
-        if ((a.reason ?? '').isNotEmpty) Text('Reason: ${a.reason}'),
         const SizedBox(height: 16),
-        Text('Change status', style: theme.textTheme.titleSmall),
+        DetailLine(label: 'Provider', value: '${row.providerLabel}, ${a.mode.name}'),
+        if ((row.patientPhone ?? '').isNotEmpty)
+          DetailLine(label: 'Patient phone', value: row.patientPhone!),
+        if ((a.reason ?? '').isNotEmpty) DetailLine(label: 'Reason', value: a.reason!),
+        const Divider(height: 24),
+        const Overline('Next step'),
         const SizedBox(height: 8),
         StatusActions(current: a.status, busy: _busy, onPick: _changeStatus),
-        const SizedBox(height: 16),
+        const Divider(height: 32),
         Form(
           key: _formKey,
           child: Column(
@@ -241,9 +226,8 @@ class _AppointmentDetailSheetState extends ConsumerState<_AppointmentDetailSheet
                 controller: _room,
                 keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
-                  labelText: 'Meeting link (https)',
-                  helperText: 'The room or link the patient will join',
-                  prefixIcon: Icon(Icons.videocam_outlined),
+                  labelText: 'Meeting link',
+                  helperText: 'An https link the patient will use to join.',
                 ),
                 validator: validateMeetingLink,
               ),
@@ -253,10 +237,7 @@ class _AppointmentDetailSheetState extends ConsumerState<_AppointmentDetailSheet
                 minLines: 2,
                 maxLines: 6,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Provider notes',
-                  prefixIcon: Icon(Icons.notes_outlined),
-                ),
+                decoration: const InputDecoration(labelText: 'Provider notes'),
               ),
             ],
           ),
@@ -332,7 +313,7 @@ class _ScheduleAppointmentSheetState extends ConsumerState<_ScheduleAppointmentS
   Widget build(BuildContext context) {
     final providers = ref.watch(careProviderOptionsProvider);
     return CareSheetFrame(
-      title: 'Schedule appointment',
+      title: 'Schedule a visit',
       children: [
         PickerField(
           icon: Icons.person_outline,
@@ -388,7 +369,10 @@ class _ScheduleAppointmentSheetState extends ConsumerState<_ScheduleAppointmentS
         SegmentedButton<AppointmentMode>(
           segments: [
             for (final m in AppointmentMode.values)
-              ButtonSegment(value: m, label: Text(m.name)),
+              ButtonSegment(
+                value: m,
+                label: Text('${m.name[0].toUpperCase()}${m.name.substring(1)}'),
+              ),
           ],
           selected: {_mode},
           onSelectionChanged: (s) => setState(() => _mode = s.first),
@@ -403,7 +387,6 @@ class _ScheduleAppointmentSheetState extends ConsumerState<_ScheduleAppointmentS
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
                   labelText: 'Reason (optional)',
-                  prefixIcon: Icon(Icons.help_outline),
                 ),
               ),
               const SizedBox(height: 12),
@@ -411,8 +394,8 @@ class _ScheduleAppointmentSheetState extends ConsumerState<_ScheduleAppointmentS
                 controller: _room,
                 keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
-                  labelText: 'Meeting link (optional, https)',
-                  prefixIcon: Icon(Icons.videocam_outlined),
+                  labelText: 'Meeting link (optional)',
+                  helperText: 'An https link the patient will use to join.',
                 ),
                 validator: validateMeetingLink,
               ),

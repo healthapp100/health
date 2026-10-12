@@ -3,15 +3,16 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers/service_providers.dart';
+import '../../../core/widgets/responsive.dart';
+import '../../../core/widgets/state_widgets.dart';
 import '../../../models/learn_topic.dart';
+import '../care_ops/ops_widgets.dart';
 import 'learn_cms_providers.dart';
 
-/// Full editor for one subtopic (a content page like "Definition" or "Diet" under a topic) —
-/// a full screen rather than a sheet because the content fields (markdown body, image/PDF/link
-/// lists, YouTube, references) need more room than a bottom sheet comfortably gives. Admin
-/// writes plain markdown syntax in the body field; there's no WYSIWYG rich-text editor wired up
-/// (no such package is declared in pubspec) — the live preview tab renders exactly what a
-/// patient will see, which is the practical substitute.
+/// Full editor for one subtopic (a content page such as Definition or Diet under a topic). It is
+/// a full screen rather than a sheet because the content fields (markdown body, image and PDF
+/// lists, links, video, references) need more room than a sheet gives. The body is plain
+/// markdown; the preview tab renders exactly what a patient will see.
 class SubtopicEditScreen extends ConsumerStatefulWidget {
   final String topicId;
   final LearnSubtopic? subtopic;
@@ -32,6 +33,7 @@ class _SubtopicEditScreenState extends ConsumerState<SubtopicEditScreen>
   late bool _published = widget.subtopic?.published ?? true;
   bool _slugEdited = false;
   bool _isSaving = false;
+  bool _dirty = false;
   late final TabController _tabController;
 
   late final List<TextEditingController> _imageControllers = (widget.subtopic?.imageUrls ?? [])
@@ -49,14 +51,29 @@ class _SubtopicEditScreenState extends ConsumerState<SubtopicEditScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
-    // Rebuilds the Preview tab as the admin types — TabBarView keeps both tabs alive, so without
-    // this the preview would only reflect whatever text existed when the screen first opened.
-    _bodyController.addListener(_onContentChanged);
-    _titleController.addListener(_onContentChanged);
+    // Rebuilds the preview as the admin types, since both tabs stay alive.
+    for (final c in [
+      _titleController,
+      _slugController,
+      _bodyController,
+      _youtubeController,
+      _referencesController,
+      ..._imageControllers,
+      ..._pdfControllers,
+      for (final (a, b) in _linkControllers) ...[a, b],
+    ]) {
+      c.addListener(_onContentChanged);
+    }
+  }
+
+  TextEditingController _newController() {
+    final c = TextEditingController()..addListener(_onContentChanged);
+    return c;
   }
 
   void _onContentChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() => _dirty = true);
   }
 
   @override
@@ -82,7 +99,10 @@ class _SubtopicEditScreenState extends ConsumerState<SubtopicEditScreen>
 
   Future<void> _save() async {
     final title = _titleController.text.trim();
-    if (title.isEmpty) return;
+    if (title.isEmpty) {
+      showOpsSnack(context, 'Enter a title before saving.');
+      return;
+    }
     setState(() => _isSaving = true);
     final slug =
         _slugController.text.trim().isEmpty ? slugify(title) : _slugController.text.trim();
@@ -114,11 +134,12 @@ class _SubtopicEditScreenState extends ConsumerState<SubtopicEditScreen>
       } else {
         await service.updateSubtopic(widget.subtopic!.id, draft);
       }
-      if (mounted) Navigator.of(context).pop();
-    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save. $e')));
+        setState(() => _dirty = false);
+        Navigator.of(context).pop();
       }
+    } catch (e) {
+      if (mounted) showOpsSnack(context, 'Could not save the page. ${humanizeError(e)}');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -127,131 +148,162 @@ class _SubtopicEditScreenState extends ConsumerState<SubtopicEditScreen>
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.subtopic != null;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(isEditing ? 'Edit subtopic' : 'Add subtopic'),
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [Tab(text: 'Edit'), Tab(text: 'Preview')],
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Center(
-              child: _isSaving
-                  ? const SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : TextButton(onPressed: _save, child: const Text('Save')),
-            ),
+    return UnsavedChangesGuard(
+      dirty: _dirty && !_isSaving,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(isEditing ? 'Edit subtopic' : 'Add subtopic'),
+          bottom: TabBar(
+            controller: _tabController,
+            tabs: const [Tab(text: 'Edit'), Tab(text: 'Preview')],
           ),
-        ],
-      ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [_buildEditTab(), _buildPreviewTab()],
+        ),
+        body: TabBarView(
+          controller: _tabController,
+          children: [_buildEditTab(), _buildPreviewTab()],
+        ),
+        bottomNavigationBar: StickySaveBar(
+          status: _dirty ? 'You have unsaved changes.' : 'No changes yet.',
+          label: isEditing ? 'Save changes' : 'Save subtopic',
+          busy: _isSaving,
+          onSave: _save,
+        ),
       ),
     );
   }
 
   Widget _buildEditTab() {
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        TextField(
-          controller: _titleController,
-          decoration: const InputDecoration(labelText: 'Title (e.g. Definition, Causes, Diet)'),
-          onChanged: (v) {
-            if (!_slugEdited) _slugController.text = slugify(v);
-          },
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _slugController,
-          decoration: const InputDecoration(labelText: 'Slug'),
-          onChanged: (_) => _slugEdited = true,
-        ),
-        const SizedBox(height: 8),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Published'),
-          value: _published,
-          onChanged: (v) => setState(() => _published = v),
-        ),
-        const Divider(height: 32),
-        Text('Content (Markdown)', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _bodyController,
-          maxLines: 12,
-          decoration: const InputDecoration(
-            hintText: '# Heading\\n\\nBody text, **bold**, - bullet lists, [link](https://...)',
-            alignLabelWithHint: true,
-            border: OutlineInputBorder(),
+    return ResponsiveContent(
+      maxWidth: 760,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+        children: [
+          FormSection(
+            title: 'Content',
+            children: [
+              TextField(
+                controller: _titleController,
+                decoration: const InputDecoration(
+                  labelText: 'Title',
+                  hintText: 'Definition, Causes, Diet',
+                ),
+                onChanged: (v) {
+                  if (!_slugEdited) _slugController.text = slugify(v);
+                },
+              ),
+              TextField(
+                controller: _slugController,
+                decoration: const InputDecoration(
+                  labelText: 'Slug',
+                  helperText: 'Lowercase letters and hyphens. Filled in from the title.',
+                ),
+                onChanged: (_) => _slugEdited = true,
+              ),
+              CountedField(
+                controller: _bodyController,
+                label: 'Body (markdown)',
+                hint: '# Heading\n\nBody text, **bold**, - bullet lists, [link](https://...)',
+                minLines: 10,
+                maxLines: 24,
+              ),
+              CountedField(
+                controller: _referencesController,
+                label: 'References (optional)',
+                minLines: 2,
+                maxLines: 6,
+              ),
+            ],
           ),
-        ),
-        const Divider(height: 32),
-        Text('Images', style: Theme.of(context).textTheme.titleMedium),
-        ..._buildUrlListEditor(_imageControllers, 'Image URL'),
-        TextButton.icon(
-          onPressed: () => setState(() => _imageControllers.add(TextEditingController())),
-          icon: const Icon(Icons.add_photo_alternate_outlined),
-          label: const Text('Add image URL'),
-        ),
-        const Divider(height: 32),
-        Text('PDFs', style: Theme.of(context).textTheme.titleMedium),
-        ..._buildUrlListEditor(_pdfControllers, 'PDF URL'),
-        TextButton.icon(
-          onPressed: () => setState(() => _pdfControllers.add(TextEditingController())),
-          icon: const Icon(Icons.picture_as_pdf_outlined),
-          label: const Text('Add PDF URL'),
-        ),
-        const Divider(height: 32),
-        Text('External links', style: Theme.of(context).textTheme.titleMedium),
-        ..._buildLinkListEditor(),
-        TextButton.icon(
-          onPressed: () => setState(
-            () => _linkControllers.add((TextEditingController(), TextEditingController())),
+          FormSection(
+            title: 'Media',
+            hint: 'Paste links to files that are already hosted.',
+            children: [
+              ..._buildUrlListEditor(_imageControllers, 'Image link'),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() {
+                    _dirty = true;
+                    _imageControllers.add(_newController());
+                  }),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add image link'),
+                ),
+              ),
+              ..._buildUrlListEditor(_pdfControllers, 'PDF link'),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() {
+                    _dirty = true;
+                    _pdfControllers.add(_newController());
+                  }),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add PDF link'),
+                ),
+              ),
+              TextField(
+                controller: _youtubeController,
+                decoration: const InputDecoration(labelText: 'YouTube link (optional)'),
+              ),
+            ],
           ),
-          icon: const Icon(Icons.link),
-          label: const Text('Add external link'),
-        ),
-        const Divider(height: 32),
-        TextField(
-          controller: _youtubeController,
-          decoration: const InputDecoration(labelText: 'YouTube link (optional)'),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _referencesController,
-          maxLines: 4,
-          decoration: const InputDecoration(labelText: 'References (optional)'),
-        ),
-        const SizedBox(height: 40),
-      ],
+          FormSection(
+            title: 'Links',
+            children: [
+              ..._buildLinkListEditor(),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() {
+                    _dirty = true;
+                    _linkControllers.add((_newController(), _newController()));
+                  }),
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('Add external link'),
+                ),
+              ),
+            ],
+          ),
+          FormSection(
+            title: 'Publishing',
+            children: [
+              SwitchRow(
+                title: 'Published',
+                subtitle: 'Patients can read this page while it is on.',
+                value: _published,
+                onChanged: (v) => setState(() {
+                  _published = v;
+                  _dirty = true;
+                }),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
   List<Widget> _buildUrlListEditor(List<TextEditingController> controllers, String label) {
     return List.generate(controllers.length, (i) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: controllers[i],
-                decoration: InputDecoration(labelText: '$label ${i + 1}'),
-              ),
+      return Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: controllers[i],
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(labelText: '$label ${i + 1}'),
             ),
-            IconButton(
-              icon: const Icon(Icons.remove_circle_outline),
-              onPressed: () => setState(() => controllers.removeAt(i).dispose()),
-            ),
-          ],
-        ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, size: 20),
+            tooltip: 'Remove $label ${i + 1}',
+            onPressed: () => setState(() {
+              _dirty = true;
+              controllers.removeAt(i).dispose();
+            }),
+          ),
+        ],
       );
     });
   }
@@ -259,54 +311,58 @@ class _SubtopicEditScreenState extends ConsumerState<SubtopicEditScreen>
   List<Widget> _buildLinkListEditor() {
     return List.generate(_linkControllers.length, (i) {
       final (labelController, urlController) = _linkControllers[i];
-      return Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Row(
-          children: [
-            Expanded(
-              flex: 2,
-              child: TextField(
-                controller: labelController,
-                decoration: const InputDecoration(labelText: 'Label'),
-              ),
+      return Row(
+        children: [
+          Expanded(
+            flex: 2,
+            child: TextField(
+              controller: labelController,
+              decoration: const InputDecoration(labelText: 'Label'),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              flex: 3,
-              child: TextField(
-                controller: urlController,
-                decoration: const InputDecoration(labelText: 'URL'),
-              ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 3,
+            child: TextField(
+              controller: urlController,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(labelText: 'Link'),
             ),
-            IconButton(
-              icon: const Icon(Icons.remove_circle_outline),
-              onPressed: () => setState(() {
-                final removed = _linkControllers.removeAt(i);
-                removed.$1.dispose();
-                removed.$2.dispose();
-              }),
-            ),
-          ],
-        ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, size: 20),
+            tooltip: 'Remove link ${i + 1}',
+            onPressed: () => setState(() {
+              _dirty = true;
+              final removed = _linkControllers.removeAt(i);
+              removed.$1.dispose();
+              removed.$2.dispose();
+            }),
+          ),
+        ],
       );
     });
   }
 
   Widget _buildPreviewTab() {
     final body = _bodyController.text.trim();
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        Text(
-          _titleController.text.trim().isEmpty ? '(untitled)' : _titleController.text.trim(),
-          style: Theme.of(context).textTheme.headlineMedium,
-        ),
-        const SizedBox(height: 16),
-        if (body.isNotEmpty)
-          MarkdownBody(data: body)
-        else
-          Text('No content yet.', style: Theme.of(context).textTheme.bodyMedium),
-      ],
+    final theme = Theme.of(context);
+    return ResponsiveContent(
+      maxWidth: 760,
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text(
+            _titleController.text.trim().isEmpty ? 'Untitled' : _titleController.text.trim(),
+            style: theme.textTheme.headlineMedium,
+          ),
+          const SizedBox(height: 16),
+          if (body.isNotEmpty)
+            MarkdownBody(data: body)
+          else
+            Text('Nothing to preview yet. Write the body on the Edit tab.', style: theme.textTheme.bodyMedium),
+        ],
+      ),
     );
   }
 }

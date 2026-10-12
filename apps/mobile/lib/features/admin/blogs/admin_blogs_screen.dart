@@ -3,15 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/providers/service_providers.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/design_system.dart';
 import '../../../core/widgets/responsive.dart';
 import '../../../core/widgets/state_widgets.dart';
 import '../../../models/content.dart';
+import '../care_ops/ops_widgets.dart';
 import 'admin_blogs_providers.dart';
 import 'blog_edit_screen.dart';
 
-/// Admin authoring for Blogs & Articles & Medical News — all three share one table/form,
-/// distinguished by the `contentType` tab (mirrors how health_articles itself models them).
+/// Admin authoring for blogs, articles and medical news. All three share one table and one form,
+/// distinguished by the content type tab (mirrors how health_articles itself models them).
 class AdminBlogsScreen extends ConsumerStatefulWidget {
   const AdminBlogsScreen({super.key});
 
@@ -40,7 +42,7 @@ class _AdminBlogsScreenState extends ConsumerState<AdminBlogsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Blogs & Articles'),
+        title: const Text('Blogs and articles'),
         bottom: TabBar(
           controller: _tabController,
           tabs: const [Tab(text: 'Blogs'), Tab(text: 'Articles'), Tab(text: 'News')],
@@ -53,7 +55,7 @@ class _AdminBlogsScreenState extends ConsumerState<AdminBlogsScreen>
           ),
         ),
         icon: const Icon(Icons.add),
-        label: const Text('Add'),
+        label: const Text('Write new'),
       ),
       body: ResponsiveContent(
         child: TabBarView(
@@ -79,57 +81,40 @@ class _BlogList extends ConsumerWidget {
           return const ActionableEmptyState(
             icon: Icons.article_outlined,
             title: 'Nothing here yet',
+            subtitle: 'Use Write new to add the first one.',
           );
         }
+        final now = DateTime.now();
         return ListView.builder(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.only(bottom: 96),
           itemCount: articles.length,
           itemBuilder: (context, index) {
             final article = articles[index];
-            final isPublished =
-                article.publishedAt != null && article.publishedAt!.isBefore(DateTime.now());
-            final isScheduled =
-                article.publishedAt != null && article.publishedAt!.isAfter(DateTime.now());
-            return AnimatedListEntry(
-              index: index,
-              child: Card(
-                child: ListTile(
-                  title: Text(article.title),
-                  subtitle: Text(
-                    [
-                      article.category,
-                      if (isScheduled)
-                        'Scheduled ${DateFormat('d MMM, h:mm a').format(article.publishedAt!)}'
-                      else if (isPublished)
-                        'Published ${DateFormat('d MMM').format(article.publishedAt!)}'
-                      else
-                        'Draft',
-                    ].join(' · '),
-                  ),
-                  leading: article.featured
-                      ? const Icon(Icons.star, color: Colors.amber)
-                      : const Icon(Icons.article_outlined),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      StatusChip(
-                        label: isPublished ? 'Published' : (isScheduled ? 'Scheduled' : 'Draft'),
-                        tone: isPublished
-                            ? StatusTone.success
-                            : (isScheduled ? StatusTone.info : StatusTone.neutral),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        tooltip: 'Delete',
-                        onPressed: () => _confirmDelete(context, ref, article),
-                      ),
-                    ],
-                  ),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => BlogEditScreen(contentType: contentType, article: article),
-                    ),
-                  ),
+            final isPublished = article.publishedAt != null && article.publishedAt!.isBefore(now);
+            final isScheduled = article.publishedAt != null && article.publishedAt!.isAfter(now);
+            final detail = [
+              article.category,
+              if (isScheduled)
+                'Goes live ${DateFormat('d MMM, h:mm a').format(article.publishedAt!)}'
+              else if (isPublished)
+                DateFormat('d MMM yyyy').format(article.publishedAt!),
+              if (article.featured) 'Featured',
+            ].join(', ');
+            return CmsRow(
+              title: article.title,
+              subtitle: detail,
+              statusLabel: isPublished ? 'Published' : (isScheduled ? 'Scheduled' : 'Draft'),
+              statusTone: isPublished
+                  ? StatusTone.success
+                  : (isScheduled ? StatusTone.info : StatusTone.neutral),
+              trailing: IconButton(
+                icon: Icon(Icons.delete_outline, size: 20, color: Palette.of(context).inkMuted),
+                tooltip: 'Delete ${article.title}',
+                onPressed: () => _confirmDelete(context, ref, article),
+              ),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => BlogEditScreen(contentType: contentType, article: article),
                 ),
               ),
             );
@@ -137,31 +122,24 @@ class _BlogList extends ConsumerWidget {
         );
       },
       loading: () => const Padding(
-        padding: EdgeInsets.all(16),
+        padding: EdgeInsets.all(20),
         child: SkeletonList(count: 4),
       ),
-      error: (e, _) => ErrorState(message: '$e'),
+      error: (e, _) => ErrorState(message: humanizeError(e)),
     );
   }
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref, HealthArticle article) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete?'),
-        content: Text('"${article.title}" will be permanently deleted.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Delete')),
-        ],
-      ),
+    final confirmed = await confirmDelete(
+      context,
+      title: 'Delete this post?',
+      message: '"${article.title}" will be deleted for good.',
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     try {
       await ref.read(contentServiceProvider).deleteArticle(article.id);
     } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete. $e')));
+      if (context.mounted) showOpsSnack(context, 'Could not delete the post. ${humanizeError(e)}');
     }
   }
 }

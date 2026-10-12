@@ -6,8 +6,10 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/supabase/supabase_client.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/design_system.dart';
 import '../../../core/widgets/state_widgets.dart';
+import '../shared/admin_widgets.dart';
 import 'people_models.dart';
 import 'people_providers.dart';
 import 'people_service.dart';
@@ -50,19 +52,18 @@ class _ProvidersTabState extends ConsumerState<ProvidersTab> {
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(providerCredentialsProvider(_filter));
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openAdd,
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Add provider'),
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<VerificationFilter>(
+    final p = Palette.of(context);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SegmentedButton<VerificationFilter>(
+                showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(value: VerificationFilter.pending, label: Text('Pending')),
                   ButtonSegment(value: VerificationFilter.verified, label: Text('Verified')),
@@ -71,59 +72,77 @@ class _ProvidersTabState extends ConsumerState<ProvidersTab> {
                 selected: {_filter},
                 onSelectionChanged: (s) => setState(() => _filter = s.first),
               ),
-            ),
-          ),
-          Expanded(
-            child: async.when(
-              loading: () =>
-                  const Padding(padding: EdgeInsets.all(16), child: SkeletonList(count: 4)),
-              error: (e, _) => ErrorState(
-                message: friendlyError(e),
-                onRetry: () => ref.invalidate(providerCredentialsProvider(_filter)),
+              OutlinedButton.icon(
+                onPressed: _openAdd,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('Add provider'),
               ),
-              data: (items) {
-                if (items.isEmpty) {
-                  return EmptyState(
-                    icon: Icons.verified_user_outlined,
-                    title: switch (_filter) {
-                      VerificationFilter.pending => 'No pending submissions',
-                      VerificationFilter.verified => 'No verified providers yet',
-                      VerificationFilter.all => 'No provider submissions yet',
-                    },
-                  );
-                }
-                return ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
-                  itemCount: items.length,
-                  itemBuilder: (context, index) {
-                    final c = items[index];
-                    return Card(
-                      child: ListTile(
-                        onTap: () => _openDetail(c),
-                        leading: const CircleAvatar(child: Icon(Icons.medical_services_outlined)),
-                        title: Text(c.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(
-                          [
+            ],
+          ),
+        ),
+        Expanded(
+          child: async.when(
+            loading: () =>
+                const Padding(padding: EdgeInsets.all(20), child: SkeletonList(count: 4)),
+            error: (e, _) => ErrorState(
+              message: friendlyError(e),
+              onRetry: () => ref.invalidate(providerCredentialsProvider(_filter)),
+            ),
+            data: (items) {
+              if (items.isEmpty) {
+                return EmptyState(
+                  icon: Icons.verified_user_outlined,
+                  title: switch (_filter) {
+                    VerificationFilter.pending => 'No submissions to review',
+                    VerificationFilter.verified => 'No verified providers yet',
+                    VerificationFilter.all => 'No provider submissions yet',
+                  },
+                  subtitle: _filter == VerificationFilter.pending
+                      ? 'New credential submissions will queue here.'
+                      : null,
+                );
+              }
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      '${items.length} ${items.length == 1 ? 'provider' : 'providers'}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  RuledList(
+                    children: [
+                      for (final c in items)
+                        RuledRow(
+                          title: c.displayName,
+                          subtitle: [
                             if (c.profile != null) roleLabel(c.profile!.role),
                             if (c.specialty != null && c.specialty!.isNotEmpty) c.specialty!,
                             'Reg. ${c.registrationNumber}',
-                          ].join(' · '),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
+                          ].join('  ·  '),
+                          trailing: c.verified
+                              ? const StatusChip(label: 'Verified', tone: StatusTone.success)
+                              : const StatusChip(label: 'Pending', tone: StatusTone.warning),
+                          onTap: () => _openDetail(c),
                         ),
-                        trailing: StatusChip(
-                          label: c.verified ? 'Verified' : 'Pending',
-                          tone: c.verified ? StatusTone.success : StatusTone.warning,
-                        ),
+                    ],
+                  ),
+                  if (_filter != VerificationFilter.verified)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        'Open a submission to check the document, then approve it.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: p.inkMuted),
                       ),
-                    );
-                  },
-                );
-              },
-            ),
+                    ),
+                ],
+              );
+            },
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -138,27 +157,6 @@ class _CredentialSheet extends ConsumerStatefulWidget {
 
 class _CredentialSheetState extends ConsumerState<_CredentialSheet> {
   bool _busy = false;
-
-  Future<bool> _confirm(String title, String body, String action) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    );
-    return ok == true && mounted;
-  }
 
   /// Runs [action]; closes the sheet (reporting a change) on success, SnackBar on failure.
   Future<void> _run(Future<void> Function() action, String success) async {
@@ -191,14 +189,14 @@ class _CredentialSheetState extends ConsumerState<_CredentialSheet> {
 
   Future<void> _revoke() async {
     final c = widget.credential;
-    if (!await _confirm(
-      'Revoke verification?',
-      '${c.displayName} will be removed from the patient-facing provider directory '
-          'and can no longer be booked.',
-      'Revoke',
-    )) {
-      return;
-    }
+    final ok = await confirmAction(
+      context,
+      title: 'Revoke verification?',
+      body: '${c.displayName} will leave the provider directory and can no longer be booked.',
+      action: 'Revoke',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
     await _run(
       () => ref.read(adminPeopleServiceProvider).revoke(c.profileId),
       'Verification revoked.',
@@ -207,14 +205,15 @@ class _CredentialSheetState extends ConsumerState<_CredentialSheet> {
 
   Future<void> _remove() async {
     final c = widget.credential;
-    if (!await _confirm(
-      'Remove submission?',
-      'The credential record for ${c.displayName} will be permanently deleted. '
+    final ok = await confirmAction(
+      context,
+      title: 'Remove submission?',
+      body: 'The credential record for ${c.displayName} will be deleted for good. '
           'This cannot be undone.',
-      'Remove',
-    )) {
-      return;
-    }
+      action: 'Remove',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
     await _run(
       () => ref.read(adminPeopleServiceProvider).remove(c.profileId),
       'Submission removed.',
@@ -237,106 +236,108 @@ class _CredentialSheetState extends ConsumerState<_CredentialSheet> {
   Widget build(BuildContext context) {
     final c = widget.credential;
     final theme = Theme.of(context);
-
-    Widget row(String label, String? value) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: 120, child: Text(label, style: theme.textTheme.bodySmall)),
-              Expanded(
-                child: SelectableText(
-                  (value == null || value.isEmpty) ? '-' : value,
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ),
-            ],
-          ),
-        );
-
+    final p = Palette.of(context);
     final docUri = c.documentUri;
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
+    final noDoc = c.documentUrl == null || c.documentUrl!.trim().isEmpty;
+
+    return SheetFrame(
+      title: c.displayName,
+      trailing: c.verified
+          ? const StatusChip(label: 'Verified', tone: StatusTone.success)
+          : const StatusChip(label: 'Pending', tone: StatusTone.warning),
+      children: [
+        // The document comes first: it is what the reviewer must look at before approving.
+        const Overline('Registration document'),
+        const SizedBox(height: 8),
+        if (docUri != null)
+          AppCard(
+            onTap: () => _openDocument(docUri),
+            semanticLabel: 'Open registration document',
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(
               children: [
-                Expanded(child: Text(c.displayName, style: theme.textTheme.titleLarge)),
-                StatusChip(
-                  label: c.verified ? 'Verified' : 'Pending',
-                  tone: c.verified ? StatusTone.success : StatusTone.warning,
+                Expanded(
+                    child: Text('Open registration document', style: theme.textTheme.titleSmall),
                 ),
+                Icon(Icons.open_in_new, size: 18, color: p.pine),
               ],
             ),
-            const SizedBox(height: 8),
-            row('Role', c.profile == null ? null : roleLabel(c.profile!.role)),
-            row('Phone', c.profile?.phone),
-            row('Email', c.profile?.email),
-            const Divider(height: 24),
-            row('Registration no.', c.registrationNumber),
-            row('Council', c.registrationCouncil),
-            row('Specialty', c.specialty),
-            row('Experience', c.yearsExperience == null ? null : '${c.yearsExperience} years'),
-            if (c.verified && c.verifiedAt != null)
-              row('Verified on', _dateFormat.format(c.verifiedAt!.toLocal())),
-            const SizedBox(height: 8),
-            Text('Document', style: theme.textTheme.bodySmall),
-            if (docUri != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () => _openDocument(docUri),
-                  icon: const Icon(Icons.open_in_new),
-                  label: const Text('Open registration document'),
-                ),
-              )
-            else
-              SelectableText(
-                (c.documentUrl == null || c.documentUrl!.trim().isEmpty)
-                    ? 'No document attached'
-                    : 'Storage path: ${c.documentUrl}',
-                style: theme.textTheme.bodyMedium,
+          )
+        else
+          Text(
+            noDoc ? 'No document attached.' : 'Stored at ${c.documentUrl}',
+            style: theme.textTheme.bodyMedium?.copyWith(color: p.inkMuted),
+          ),
+        const SizedBox(height: 16),
+        RuledList(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Column(
+                children: [
+                  DetailRow('Role', c.profile == null ? null : roleLabel(c.profile!.role)),
+                  DetailRow('Phone', c.profile?.phone),
+                  DetailRow('Email', c.profile?.email),
+                ],
               ),
-            if (c.profile != null && !c.profile!.hasName)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  'This provider has no name on their profile and would show to patients '
-                  'with no name.',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
-                ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Column(
+                children: [
+                  DetailRow('Registration no.', c.registrationNumber),
+                  DetailRow('Council', c.registrationCouncil),
+                  DetailRow('Specialty', c.specialty),
+                  DetailRow(
+                    'Experience',
+                    c.yearsExperience == null ? null : '${c.yearsExperience} years',
+                  ),
+                  if (c.verified && c.verifiedAt != null)
+                    DetailRow('Verified on', _dateFormat.format(c.verifiedAt!.toLocal())),
+                ],
               ),
-            const SizedBox(height: 20),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (!c.verified)
-                  FilledButton.icon(
-                    onPressed: _busy ? null : _approve,
-                    icon: const Icon(Icons.verified_outlined),
-                    label: const Text('Approve'),
-                  ),
-                if (c.verified)
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _revoke,
-                    icon: const Icon(Icons.remove_moderator_outlined),
-                    label: const Text('Revoke'),
-                  ),
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _remove,
-                  style: OutlinedButton.styleFrom(foregroundColor: theme.colorScheme.error),
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Remove submission'),
-                ),
-              ],
             ),
           ],
         ),
-      ),
+        if (c.profile != null && !c.profile!.hasName)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              'This profile has no name, so patients would see this provider with no name. '
+              'Ask them to complete their profile first.',
+              style: theme.textTheme.bodyMedium?.copyWith(color: p.brick),
+            ),
+          ),
+        const SizedBox(height: 20),
+        if (!c.verified)
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _busy ? null : _approve,
+              child: const Text('Approve provider'),
+            ),
+          )
+        else
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: _busy ? null : _revoke,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: p.brick,
+                side: BorderSide(color: p.brick.withValues(alpha: 0.6)),
+              ),
+              child: const Text('Revoke verification'),
+            ),
+          ),
+        const SizedBox(height: 4),
+        Center(
+          child: TextButton(
+            onPressed: _busy ? null : _remove,
+            style: TextButton.styleFrom(foregroundColor: p.brick),
+            child: const Text('Remove submission'),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -446,27 +447,23 @@ class _AddProviderSheetState extends ConsumerState<_AddProviderSheet> {
           Text('Choose a provider profile', style: theme.textTheme.titleLarge),
           const SizedBox(height: 4),
           Text(
-            'Doctors, nutritionists and lab staff. Change someone\'s role under Users first '
-            'if they are not listed.',
+            'Doctors, nutritionists and lab staff. If someone is missing, change their role '
+            'under Users first.',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
-          TextField(
+          SearchField(
             controller: _searchController,
             autofocus: true,
             onChanged: (v) {
               _debounce?.cancel();
               _debounce = Timer(const Duration(milliseconds: 300), () => _search(v));
             },
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              labelText: 'Search by name, phone or email',
-            ),
           ),
           const SizedBox(height: 8),
           Expanded(
             child: _searching
-                ? const Center(child: CircularProgressIndicator())
+                ? const LoadingState()
                 : _searchError != null
                     ? ErrorState(
                         message: friendlyError(_searchError!),
@@ -475,22 +472,23 @@ class _AddProviderSheetState extends ConsumerState<_AddProviderSheet> {
                     : _results.isEmpty
                         ? const EmptyState(
                             icon: Icons.person_search_outlined,
-                            title: 'No matching provider profiles',
+                            title: 'No matching profiles',
+                            subtitle: 'Try a different name, phone or email.',
                           )
-                        : ListView.builder(
-                            itemCount: _results.length,
-                            itemBuilder: (context, index) {
-                              final p = _results[index];
-                              return ListTile(
-                                leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                                title: Text(p.displayName),
-                                subtitle: Text(
-                                  [roleLabel(p.role), if (p.contactLine.isNotEmpty) p.contactLine]
-                                      .join(' · '),
-                                ),
-                                onTap: () => setState(() => _picked = p),
-                              );
-                            },
+                        : SingleChildScrollView(
+                            child: RuledList(
+                              children: [
+                                for (final person in _results)
+                                  RuledRow(
+                                    title: person.displayName,
+                                    subtitle: [
+                                      roleLabel(person.role),
+                                      if (person.contactLine.isNotEmpty) person.contactLine,
+                                    ].join('  ·  '),
+                                    onTap: () => setState(() => _picked = person),
+                                  ),
+                              ],
+                            ),
                           ),
           ),
         ],
@@ -499,6 +497,7 @@ class _AddProviderSheetState extends ConsumerState<_AddProviderSheet> {
   }
 
   Widget _buildForm(ThemeData theme, PersonSummary picked) {
+    final p = Palette.of(context);
     return SingleChildScrollView(
       child: Form(
         key: _formKey,
@@ -507,26 +506,29 @@ class _AddProviderSheetState extends ConsumerState<_AddProviderSheet> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text('Add provider', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 8),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-              title: Text(picked.displayName),
-              subtitle: Text(roleLabel(picked.role)),
-              trailing: TextButton(
-                onPressed: () => setState(() => _picked = null),
-                child: const Text('Change'),
-              ),
+            const SizedBox(height: 12),
+            RuledList(
+              children: [
+                RuledRow(
+                  title: picked.displayName,
+                  subtitle: roleLabel(picked.role),
+                  trailing: TextButton(
+                    onPressed: () => setState(() => _picked = null),
+                    child: const Text('Change'),
+                  ),
+                ),
+              ],
             ),
             if (!picked.hasName)
               Padding(
-                padding: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.only(top: 12),
                 child: Text(
-                  'Warning: this profile has no name. Once verified, the provider will show to '
-                  'patients with no name. Ask them to complete their profile first.',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
+                  'This profile has no name. Once verified, patients would see the provider with '
+                  'no name. Ask them to complete their profile first.',
+                  style: theme.textTheme.bodyMedium?.copyWith(color: p.brick),
                 ),
               ),
+            const SizedBox(height: 16),
             TextFormField(
               controller: _regNo,
               validator: _required,
@@ -560,7 +562,7 @@ class _AddProviderSheetState extends ConsumerState<_AddProviderSheet> {
               controller: _document,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
-                labelText: 'Document URL or storage path (optional)',
+                labelText: 'Document link or storage path (optional)',
               ),
             ),
             const SizedBox(height: 20),

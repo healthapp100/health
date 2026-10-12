@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/providers/service_providers.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/responsive.dart';
+import '../../core/widgets/state_widgets.dart';
 import '../../models/profile.dart';
 import 'profile_providers.dart';
 
@@ -51,7 +54,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Could not upload photo. $e')));
+            .showSnackBar(SnackBar(content: Text('Could not upload the photo. ${humanizeError(e)}')));
       }
     } finally {
       if (mounted) setState(() => _isUploadingPhoto = false);
@@ -79,7 +82,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save. $e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not save. ${humanizeError(e)}')));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -89,7 +93,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Edit profile')),
-      body: Padding(
+      body: ResponsiveContent(
+        maxWidth: 520,
+        child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -99,6 +105,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 children: [
                   CircleAvatar(
                     radius: 44,
+                    backgroundColor: Palette.of(context).sunken,
+                    foregroundColor: Palette.of(context).ink,
                     backgroundImage: _avatarUrl != null ? NetworkImage(_avatarUrl!) : null,
                     child: _avatarUrl == null
                         ? Text(
@@ -121,15 +129,20 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                         child: Padding(
                           padding: const EdgeInsets.all(8),
                           child: _isUploadingPhoto
-                              ? const SizedBox(
+                              ? SizedBox(
                                   height: 16,
                                   width: 16,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Colors.white,
+                                    color: Palette.of(context).onPine,
                                   ),
                                 )
-                              : const Icon(Icons.camera_alt_outlined, size: 16, color: Colors.white),
+                              : Icon(
+                                  Icons.camera_alt_outlined,
+                                  size: 16,
+                                  color: Palette.of(context).onPine,
+                                  semanticLabel: 'Change photo',
+                                ),
                         ),
                       ),
                     ),
@@ -147,11 +160,19 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
             FilledButton(
               onPressed: _isSubmitting ? null : _save,
               child: _isSubmitting
-                  ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Save'),
+                  ? SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Palette.of(context).onPine,
+                      ),
+                    )
+                  : const Text('Save changes'),
             ),
           ],
         ),
+      ),
       ),
     );
   }

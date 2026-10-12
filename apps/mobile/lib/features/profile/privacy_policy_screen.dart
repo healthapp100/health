@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/responsive.dart';
+
 /// Renders docs/privacy-notice-draft.md content in-app — required for Play Store/App Store
 /// listing (both require a reachable privacy policy). The source doc is explicitly marked DRAFT,
 /// pending lawyer review and company-detail placeholders (BLUEPRINT.md §3.1) — the banner below
@@ -13,32 +16,23 @@ class PrivacyPolicyScreen extends StatelessWidget {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Privacy policy')),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
+      body: ResponsiveContent(
+        maxWidth: 680,
+        child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
         children: [
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.only(left: 12),
             decoration: BoxDecoration(
-              color: theme.colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(12),
+              border: Border(left: BorderSide(color: Palette.of(context).turmeric, width: 2)),
             ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.info_outline, color: theme.colorScheme.onErrorContainer, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Draft — pending legal review. Company registration details, the Grievance '
-                    'Officer contact, and data-retention periods below are still placeholders.',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: theme.colorScheme.onErrorContainer),
-                  ),
-                ),
-              ],
+            child: Text(
+              'Draft, pending legal review. Company registration details, the Grievance '
+              'Officer contact and data retention periods below are still placeholders.',
+              style: theme.textTheme.bodyMedium,
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 28),
           const _Section(
             title: '1. Who we are',
             body: '[Company legal name], a company registered in India ([registration details]), '
@@ -49,16 +43,16 @@ class PrivacyPolicyScreen extends StatelessWidget {
           const _Section(
             title: '2. What we collect, and why',
             body: 'We only collect what a specific feature you use needs:\n\n'
-                '• Name, phone number — to identify your account and contact you (Login, appointments)\n'
-                '• Health information you enter (vitals, symptoms, meal logs) — to show you your own '
+                '• Name, phone number: to identify your account and contact you (Login, appointments)\n'
+                '• Health information you enter (vitals, symptoms, meal logs): to show you your own '
                 'health trends and share them with a provider you choose to consult\n'
-                '• Lab results you upload or that a partner lab sends us — to store your reports in '
+                '• Lab results you upload or that a partner lab sends us: to store your reports in '
                 'one place and let a doctor you consult see them\n'
-                '• Wearable/device data (if you connect one) — to display synced metrics alongside '
+                '• Wearable/device data (if you connect one): to display synced metrics alongside '
                 'your manually logged data\n'
-                '• Call/appointment metadata (not call recordings, unless separately disclosed) — to '
+                '• Call/appointment metadata (not call recordings, unless separately disclosed): to '
                 'schedule and remind you about consultations\n'
-                '• Payment reference (not full card/UPI details — handled by our payment processor) — '
+                '• Payment reference (not full card/UPI details: handled by our payment processor): '
                 'to confirm a subscription or paid consultation\n\n'
                 'We do not sell your health data or use it for advertising.',
           ),
@@ -68,7 +62,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
                 'anything beyond what\'s strictly needed to create your account. Consent for '
                 'anything not essential to your care (e.g. marketing messages) is never a condition '
                 'of using the core Platform. You can withdraw consent at any time from Profile → '
-                'Privacy & consent, as easily as you gave it — if you withdraw consent needed for a '
+                'Privacy & consent, as easily as you gave it. If you withdraw consent needed for a '
                 'feature, we\'ll tell you which features stop working.',
           ),
           const _Section(
@@ -82,7 +76,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
                 'or deceased\n'
                 '• File a grievance with our Grievance Officer, and afterward with the Data '
                 'Protection Board of India if unresolved\n\n'
-                'To exercise any of these, go to Profile → Privacy & consent, or email '
+                'To exercise any of these, go to Profile, then Privacy and consent, or email '
                 '[privacy email]. We will respond within [X] days.',
           ),
           const _Section(
@@ -120,6 +114,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
           ),
         ],
       ),
+      ),
     );
   }
 }
@@ -132,13 +127,13 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.only(bottom: 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          Semantics(header: true, child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
           const SizedBox(height: 8),
-          Text(body, style: Theme.of(context).textTheme.bodyMedium),
+          Text(body, style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.65)),
         ],
       ),
     );

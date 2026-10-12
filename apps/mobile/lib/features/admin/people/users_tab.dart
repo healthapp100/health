@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/design_system.dart';
 import '../../../core/widgets/state_widgets.dart';
 import '../../../models/enums.dart';
 import '../../profile/profile_providers.dart';
+import '../shared/admin_widgets.dart';
 import 'people_models.dart';
 import 'people_providers.dart';
 import 'people_service.dart';
@@ -22,13 +24,6 @@ String roleLabel(AppRole role) => switch (role) {
       AppRole.support => 'Support',
       AppRole.admin => 'Admin',
       AppRole.superAdmin => 'Super admin',
-    };
-
-StatusTone roleTone(AppRole role) => switch (role) {
-      AppRole.patient => StatusTone.neutral,
-      AppRole.admin || AppRole.superAdmin => StatusTone.danger,
-      AppRole.support => StatusTone.warning,
-      _ => StatusTone.info,
     };
 
 final _dateFormat = DateFormat('d MMM y');
@@ -175,50 +170,31 @@ class _UsersTabState extends ConsumerState<UsersTab> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: TextField(
-            controller: _searchController,
-            onChanged: _onSearchChanged,
-            textInputAction: TextInputAction.search,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              labelText: 'Search by name, phone or email',
-            ),
-          ),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+          child: SearchField(controller: _searchController, onChanged: _onSearchChanged),
         ),
-        SizedBox(
-          height: 48,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                child: ChoiceChip(
-                  label: const Text('All'),
-                  selected: _role == null,
-                  onSelected: (_) {
-                    if (_role == null) return;
-                    _role = null;
-                    _reload();
-                  },
-                ),
+        FilterBar(
+          children: [
+            FilterPill(
+              label: 'All',
+              selected: _role == null,
+              onTap: () {
+                if (_role == null) return;
+                _role = null;
+                _reload();
+              },
+            ),
+            for (final role in AppRole.values)
+              FilterPill(
+                label: roleLabel(role),
+                selected: _role == role,
+                onTap: () {
+                  if (_role == role) return;
+                  _role = role;
+                  _reload();
+                },
               ),
-              for (final role in AppRole.values)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                  child: ChoiceChip(
-                    label: Text(roleLabel(role)),
-                    selected: _role == role,
-                    onSelected: (_) {
-                      if (_role == role) return;
-                      _role = role;
-                      _reload();
-                    },
-                  ),
-                ),
-            ],
-          ),
+          ],
         ),
         Expanded(child: _buildList()),
       ],
@@ -227,7 +203,7 @@ class _UsersTabState extends ConsumerState<UsersTab> {
 
   Widget _buildList() {
     if (_loading) {
-      return const Padding(padding: EdgeInsets.all(16), child: SkeletonList(count: 5));
+      return const Padding(padding: EdgeInsets.all(20), child: SkeletonList(count: 5));
     }
     if (_error != null) {
       return ErrorState(message: friendlyError(_error!), onRetry: _reload);
@@ -235,54 +211,82 @@ class _UsersTabState extends ConsumerState<UsersTab> {
     if (_users.isEmpty) {
       return const EmptyState(
         icon: Icons.people_outline,
-        title: 'No users found',
-        subtitle: 'Try a different search or role filter.',
+        title: 'No one matches',
+        subtitle: 'Try a different search or role.',
       );
     }
+    final p = Palette.of(context);
     final footer = _hasMore || _loadMoreError != null ? 1 : 0;
-    return ListView.builder(
-      controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-      itemCount: _users.length + footer,
-      itemBuilder: (context, index) {
-        if (index >= _users.length) {
-          if (_loadMoreError != null) {
-            return Padding(
-              padding: const EdgeInsets.all(8),
-              child: Column(
-                children: [
-                  Text(_loadMoreError!, textAlign: TextAlign.center),
-                  TextButton(onPressed: _loadMore, child: const Text('Retry')),
-                ],
-              ),
-            );
-          }
-          return const Padding(
-            padding: EdgeInsets.all(16),
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-        final person = _users[index];
-        return Card(
-          child: ListTile(
-            onTap: () => _openUser(person),
-            leading: CircleAvatar(
-              child: Text(person.displayName.characters.first.toUpperCase()),
-            ),
-            title: Text(person.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
-            subtitle: Text(
-              [
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: p.raised,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+          border: Border.all(color: p.hairline),
+        ),
+        child: ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(11)),
+          child: ListView.builder(
+            controller: _scrollController,
+            padding: const EdgeInsets.only(bottom: 24),
+            itemCount: _users.length + footer,
+            itemBuilder: (context, index) {
+              if (index >= _users.length) {
+                return PagingFooter(
+                  loading: _loadMoreError == null,
+                  error: _loadMoreError,
+                  onRetry: _loadMore,
+                );
+              }
+              final person = _users[index];
+              final detail = [
                 if (person.contactLine.isNotEmpty) person.contactLine,
-                if (person.createdAt != null) 'Joined ${_dateFormat.format(person.createdAt!.toLocal())}',
-              ].join('\n'),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
-            isThreeLine: true,
-            trailing: StatusChip(label: roleLabel(person.role), tone: roleTone(person.role)),
+                if (person.createdAt != null)
+                  'Joined ${_dateFormat.format(person.createdAt!.toLocal())}',
+              ].join('  ·  ');
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  border: index == 0 ? null : Border(top: BorderSide(color: p.hairline)),
+                ),
+                child: RuledRow(
+                  title: person.displayName,
+                  subtitle: detail.isEmpty ? null : detail,
+                  trailing: RoleTag(role: person.role),
+                  onTap: () => _openUser(person),
+                ),
+              );
+            },
           ),
-        );
-      },
+        ),
+      ),
+    );
+  }
+}
+
+/// A role as a small quiet tag. Staff roles are set a shade darker than patients so they stand
+/// out when scanning a long list.
+class RoleTag extends StatelessWidget {
+  final AppRole role;
+  const RoleTag({super.key, required this.role});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final staff = role != AppRole.patient;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: staff ? p.pineSoft : p.sunken,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        roleLabel(role),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: staff ? p.pineDeep : p.inkMuted,
+              fontWeight: FontWeight.w700,
+            ),
+      ),
     );
   }
 }
@@ -302,27 +306,14 @@ class _UserSheetState extends ConsumerState<_UserSheet> {
 
   Future<bool> _save() async {
     final person = widget.person;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Change role?'),
-        content: Text(
-          'Change ${person.displayName} from ${roleLabel(_current)} to ${roleLabel(_selected)}? '
-          'Their access changes immediately.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Change role'),
-          ),
-        ],
-      ),
+    final confirmed = await confirmAction(
+      context,
+      title: 'Change role?',
+      body: '${person.displayName} will go from ${roleLabel(_current)} to ${roleLabel(_selected)}. '
+          'Their access changes straight away.',
+      action: 'Change role',
     );
-    if (confirmed != true || !mounted) return false;
+    if (!confirmed || !mounted) return false;
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(adminPeopleServiceProvider).updateRole(person.id, _selected);
@@ -352,81 +343,66 @@ class _UserSheetState extends ConsumerState<_UserSheet> {
         .where((r) => r != AppRole.superAdmin || viewerIsSuper || _current == AppRole.superAdmin)
         .toList();
     final hint = own == null
-        ? 'Loading your profile…'
+        ? 'Loading your profile.'
         : isSelf
             ? 'You cannot change your own role. Ask another admin.'
             : lockedSuper
                 ? 'Only a super admin can change a super admin.'
                 : null;
 
-    Widget detail(String label, String? value) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: 84, child: Text(label, style: theme.textTheme.bodySmall)),
-              Expanded(
-                child: SelectableText(
-                  (value == null || value.isEmpty) ? '-' : value,
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ),
-            ],
-          ),
-        );
-
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          0,
-          20,
-          MediaQuery.viewInsetsOf(context).bottom + 20,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
+    return SheetFrame(
+      title: person.displayName,
+      trailing: RoleTag(role: _current),
+      children: [
+        RuledList(
           children: [
-            Text(person.displayName, style: theme.textTheme.titleLarge),
-            const SizedBox(height: 8),
-            detail('Phone', person.phone),
-            detail('Email', person.email),
-            detail('Role', roleLabel(_current)),
-            detail(
-              'Joined',
-              person.createdAt == null ? null : _dateFormat.format(person.createdAt!.toLocal()),
-            ),
-            detail('User ID', person.id),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<AppRole>(
-              initialValue: _selected,
-              decoration: const InputDecoration(labelText: 'Role'),
-              items: [
-                for (final r in options) DropdownMenuItem(value: r, child: Text(roleLabel(r))),
-              ],
-              onChanged: canEdit ? (r) => setState(() => _selected = r ?? _selected) : null,
-            ),
-            if (hint != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(hint, style: theme.textTheme.bodySmall),
-              ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: AnimatedConfirmButton(
-                label: 'Save role',
-                successLabel: 'Saved',
-                enabled: canEdit && _selected != _current,
-                onPressed: _save,
-                onSuccessComplete: () {
-                  if (mounted) Navigator.of(context).pop();
-                },
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Column(
+                children: [
+                  DetailRow('Phone', person.phone, labelWidth: 84),
+                  DetailRow('Email', person.email, labelWidth: 84),
+                  DetailRow(
+                    'Joined',
+                    person.createdAt == null
+                        ? null
+                        : _dateFormat.format(person.createdAt!.toLocal()),
+                    labelWidth: 84,
+                  ),
+                  DetailRow('User ID', person.id, labelWidth: 84),
+                ],
               ),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 16),
+        DropdownButtonFormField<AppRole>(
+          initialValue: _selected,
+          decoration: const InputDecoration(labelText: 'Role'),
+          items: [
+            for (final r in options) DropdownMenuItem(value: r, child: Text(roleLabel(r))),
+          ],
+          onChanged: canEdit ? (r) => setState(() => _selected = r ?? _selected) : null,
+        ),
+        if (hint != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(hint, style: theme.textTheme.bodySmall),
+          ),
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          child: AnimatedConfirmButton(
+            label: 'Save role',
+            successLabel: 'Saved',
+            enabled: canEdit && _selected != _current,
+            onPressed: _save,
+            onSuccessComplete: () {
+              if (mounted) Navigator.of(context).pop();
+            },
+          ),
+        ),
+      ],
     );
   }
 }

@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../core/providers/service_providers.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/design_system.dart';
+import '../../core/widgets/state_widgets.dart';
 import '../../models/enums.dart';
 import '../../models/profile.dart';
 
-/// Minimal booking flow: pick a time, confirm. Named-provider continuity (BLUEPRINT.md §4.2 —
-/// HealthifyMe's top complaint was coaches swapped without handoff) means this always books
-/// against one specific [provider], never an auto-assigned "next available" one.
+/// Booking flow: pick a visit type, a time and optionally a reason. Named-provider continuity
+/// means this always books against one specific [provider], never an auto-assigned "next
+/// available" one, so people see the same clinician from visit to visit.
 Future<void> showBookAppointmentSheet(
   BuildContext context,
   WidgetRef ref,
@@ -32,6 +35,13 @@ class _BookAppointmentSheet extends ConsumerStatefulWidget {
 class _BookAppointmentSheetState extends ConsumerState<_BookAppointmentSheet> {
   DateTime? _selectedSlot;
   AppointmentMode _mode = AppointmentMode.video;
+  final _reasonController = TextEditingController();
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
 
   List<DateTime> get _availableSlots {
     final now = DateTime.now();
@@ -43,16 +53,20 @@ class _BookAppointmentSheetState extends ConsumerState<_BookAppointmentSheet> {
 
   Future<bool> _confirm() async {
     if (_selectedSlot == null) return false;
+    final reason = _reasonController.text.trim();
     try {
       await ref.read(appointmentServiceProvider).bookAppointment(
             providerId: widget.provider.profileId,
             scheduledAt: _selectedSlot!,
             mode: _mode,
+            reason: reason.isEmpty ? null : reason,
           );
       return true;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not book. $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not request the visit. ${humanizeError(e)}')),
+        );
       }
       return false;
     }
@@ -60,20 +74,33 @@ class _BookAppointmentSheetState extends ConsumerState<_BookAppointmentSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final theme = Theme.of(context);
+    final p = Palette.of(context);
+    final provider = widget.provider;
+    final meta = [
+      if (provider.specialty != null) provider.specialty!,
+      if (provider.yearsExperience != null) '${provider.yearsExperience} years of experience',
+    ].join(' · ');
+
+    return SingleChildScrollView(
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
-        top: 20,
+        top: 8,
         bottom: MediaQuery.of(context).viewInsets.bottom + 20,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Book with ${widget.provider.fullName}', style: Theme.of(context).textTheme.titleLarge),
-          if (widget.provider.specialty != null) Text(widget.provider.specialty!),
-          const SizedBox(height: 16),
+          Text('Book a visit with ${provider.fullName}', style: theme.textTheme.titleLarge),
+          if (meta.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(meta, style: theme.textTheme.bodyMedium?.copyWith(color: p.inkMuted)),
+          ],
+          const SizedBox(height: 20),
+          const Overline('Visit type'),
+          const SizedBox(height: 8),
           SegmentedButton<AppointmentMode>(
             segments: const [
               ButtonSegment(value: AppointmentMode.video, label: Text('Video'), icon: Icon(Icons.videocam_outlined)),
@@ -82,32 +109,46 @@ class _BookAppointmentSheetState extends ConsumerState<_BookAppointmentSheet> {
             selected: {_mode},
             onSelectionChanged: (s) => setState(() => _mode = s.first),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 20),
+          const Overline('Pick a time'),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: _availableSlots.map((slot) {
-              final selected = _selectedSlot == slot;
               return ChoiceChip(
-                label: Text('${slot.day}/${slot.month} · ${slot.hour}:00'),
-                selected: selected,
+                label: Text(DateFormat('EEE d MMM, h:mm a').format(slot)),
+                selected: _selectedSlot == slot,
                 onSelected: (_) => setState(() => _selectedSlot = slot),
               );
             }).toList(),
           ),
           const SizedBox(height: 20),
+          TextField(
+            controller: _reasonController,
+            maxLength: 200,
+            maxLines: 2,
+            minLines: 1,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Reason for the visit (optional)',
+              hintText: 'For example, review of sugar readings',
+            ),
+          ),
+          const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: AnimatedConfirmButton(
-              label: 'Confirm booking',
+              label: 'Request visit',
               successLabel: 'Requested',
               enabled: _selectedSlot != null,
               onPressed: _confirm,
               onSuccessComplete: () {
                 if (!mounted) return;
                 Navigator.of(context).pop();
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('Appointment requested')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Visit requested. You will see it here once it is confirmed.')),
+                );
               },
             ),
           ),

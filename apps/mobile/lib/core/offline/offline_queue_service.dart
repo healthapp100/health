@@ -38,7 +38,7 @@ class OfflineQueueService {
 
   Future<Database> _database() async {
     if (kIsWeb) {
-      throw UnsupportedError('OfflineQueueService is not available on Flutter Web — check isSupported first.');
+      throw UnsupportedError('OfflineQueueService is not available on Flutter Web. Check isSupported first.');
     }
     final existing = _db;
     if (existing != null) return existing;

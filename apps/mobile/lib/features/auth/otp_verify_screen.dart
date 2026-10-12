@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers/service_providers.dart';
 import 'auth_contact.dart';
 import 'auth_errors.dart';
+import 'auth_shell.dart';
 
 class OtpVerifyScreen extends ConsumerStatefulWidget {
   final AuthContact contact;
@@ -57,7 +57,7 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
   Future<void> _verify() async {
     final code = _otpController.text.trim();
     if (code.length < 4) {
-      setState(() => _errorText = 'Enter the code you received');
+      setState(() => _errorText = 'Enter the code we sent you.');
       return;
     }
     setState(() {
@@ -98,7 +98,7 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
       }
       if (!mounted) return;
       _startCooldown();
-      setState(() => _infoText = 'A new code is on its way.');
+      setState(() => _infoText = 'We sent a new code.');
     } catch (e) {
       if (mounted) setState(() => _errorText = friendlyAuthError(e));
     } finally {
@@ -109,65 +109,38 @@ class _OtpVerifyScreenState extends ConsumerState<OtpVerifyScreen> {
   @override
   Widget build(BuildContext context) {
     final canResend = _secondsUntilResend <= 0 && !_isResending && !_isSubmitting;
-    return Scaffold(
-      appBar: AppBar(),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text('Enter the code', style: Theme.of(context).textTheme.headlineMedium),
-                  const SizedBox(height: 8),
-                  Text('Sent to ${widget.contact.value}'),
-                  const SizedBox(height: 24),
-                  TextField(
-                    controller: _otpController,
-                    keyboardType: TextInputType.number,
-                    autofocus: true,
-                    maxLength: 8,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    autofillHints: const [AutofillHints.oneTimeCode],
-                    decoration: InputDecoration(
-                      labelText: 'OTP',
-                      counterText: '',
-                      errorText: _errorText,
-                      helperText: _infoText,
-                    ),
-                    onSubmitted: (_) => _verify(),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: _isSubmitting ? null : _verify,
-                      child: _isSubmitting
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Verify'),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextButton(
-                    onPressed: canResend ? _resend : null,
-                    child: Text(
-                      _secondsUntilResend > 0
-                          ? 'Resend code in ${_secondsUntilResend}s'
-                          : 'Resend code',
-                    ),
-                  ),
-                ],
-              ),
+    return AuthShell(
+      showBack: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AuthHeading(
+            title: 'Enter the code',
+            subtitle: 'We sent it to ${widget.contact.value}.',
+          ),
+          const SizedBox(height: 28),
+          OtpField(
+            controller: _otpController,
+            hasError: _errorText != null,
+            onSubmitted: _verify,
+          ),
+          AuthMessage(error: _errorText, info: _infoText),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _isSubmitting ? null : _verify,
+              child: _isSubmitting ? const ButtonSpinner() : const Text('Verify'),
             ),
           ),
-        ),
+          const SizedBox(height: 4),
+          TextButton(
+            onPressed: canResend ? _resend : null,
+            child: Text(
+              _secondsUntilResend > 0 ? 'Resend code in ${_secondsUntilResend}s' : 'Resend code',
+            ),
+          ),
+        ],
       ),
     );
   }

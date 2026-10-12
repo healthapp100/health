@@ -54,6 +54,21 @@ cannot make for you. Work top to bottom; items marked **BLOCKER** stop a safe la
   `codemagic.yaml`, `AuthService.mobileRedirectUrl`, the Android `<data android:scheme>` and iOS
   `CFBundleURLSchemes`, and the Supabase Redirect URL above.
 
+## 4a. Brand and design — decide before launch
+
+- **App name.** "Healthcare Platform" is a working title. Change `appName` in
+  `apps/mobile/lib/core/brand.dart`, then the web `<title>`/`manifest.json`, Android `android:label`,
+  iOS `CFBundleDisplayName`, and the store listings. The wordmark uses the first word of the name.
+- **Fonts.** Fraunces and Hanken Grotesk load from Google Fonts at runtime (package `google_fonts`).
+  This sends each visitor's IP to Google and needs a connection on first launch; the app falls back
+  to the system font if blocked. For a stricter privacy/offline posture, download the two OFL font
+  families into `apps/mobile/assets/google_fonts/` and declare them in `pubspec.yaml`
+  (the package then uses the bundled files automatically).
+- **App icon** is a new pine tile with a pulse line (regenerate with the script in the project history
+  or replace `assets/icon/icon.png`, then `dart run flutter_launcher_icons`).
+- **Visually review every screen yourself** on a phone and a desktop window, in light and dark mode.
+  Nothing in this repo has been screenshot-tested; see DESIGN.md for the rules to hold new screens to.
+
 ## 5. Android release (Play Store)
 
 1. Create a signing key once and **back it up somewhere safe** (lose it = cannot update the app):

@@ -56,7 +56,7 @@ class HealthcarePlatformApp extends ConsumerWidget {
       }
       if (event == AuthChangeEvent.signedOut && !AuthService.consumeExpectedSignOut()) {
         _scaffoldMessengerKey.currentState?.showSnackBar(
-          const SnackBar(content: Text('Your session expired — please sign in again.')),
+          const SnackBar(content: Text('Your session expired. Please sign in again.')),
         );
       }
     });

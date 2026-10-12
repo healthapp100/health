@@ -10,6 +10,7 @@ import 'care_ops_logic.dart';
 import 'care_ops_models.dart';
 import 'care_ops_providers.dart';
 import 'care_ops_widgets.dart';
+import 'ops_widgets.dart';
 
 final _whenFormat = DateFormat('EEE, d MMM y · h:mm a');
 
@@ -32,11 +33,7 @@ class CheckInsTab extends ConsumerWidget {
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
-          final created = await showModalBottomSheet<bool>(
-            context: context,
-            isScrollControlled: true,
-            builder: (_) => const _CreateCheckInSheet(),
-          );
+          final created = await showOpsSheet<bool>(context, (_) => const _CreateCheckInSheet());
           if (created == true && context.mounted) await _refresh(context, ref);
         },
         icon: const Icon(Icons.add),
@@ -54,12 +51,11 @@ class CheckInsTab extends ConsumerWidget {
               onRefresh: notifier.refresh,
               onLoadMore: notifier.loadMore,
               emptyIcon: Icons.phone_callback_outlined,
-              emptyTitle: 'No check-ins',
-              emptySubtitle: filter == null ? null : 'Nothing with this status.',
-              itemBuilder: (context, row, index) => AnimatedListEntry(
-                index: index,
-                child: _CheckInCard(row: row),
-              ),
+              emptyTitle: filter == null ? 'No check-ins yet' : 'No check-ins with this status',
+              emptySubtitle: filter == null
+                  ? 'Coach check-in calls appear here.'
+                  : 'Choose All to see every check-in.',
+              itemBuilder: (context, row, index) => _CheckInCard(row: row),
             ),
           ),
         ],
@@ -76,53 +72,49 @@ class _CheckInCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = row.call;
     final theme = Theme.of(context);
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () async {
-          final changed = await showModalBottomSheet<bool>(
-            context: context,
-            isScrollControlled: true,
-            builder: (_) => _CheckInDetailSheet(row: row),
-          );
-          if (changed == true && context.mounted) await _refresh(context, ref);
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      row.patientLabel,
-                      style: theme.textTheme.titleMedium,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  StatusChip(
-                    label: appointmentStatusLabel(c.status),
-                    tone: appointmentStatusTone(c.status),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text('Coach: ${row.coachLabel}', style: theme.textTheme.bodyMedium),
-              Text(_whenFormat.format(c.scheduledAt.toLocal()), style: theme.textTheme.bodyMedium),
-              if ((c.notes ?? '').isNotEmpty) ...[
-                const SizedBox(height: 4),
+    return LedgerRow(
+      semanticLabel:
+          '${row.patientLabel}, ${appointmentStatusLabel(c.status)}, ${_whenFormat.format(c.scheduledAt.toLocal())}',
+      onTap: () async {
+        final changed = await showOpsSheet<bool>(context, (_) => _CheckInDetailSheet(row: row));
+        if (changed == true && context.mounted) await _refresh(context, ref);
+      },
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          WhenCell(when: c.scheduledAt),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  c.notes!,
-                  maxLines: 2,
+                  row.patientLabel,
+                  style: theme.textTheme.titleSmall,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall,
                 ),
+                const SizedBox(height: 2),
+                Text(
+                  'Coach ${row.coachLabel}',
+                  style: theme.textTheme.bodySmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if ((c.notes ?? '').isNotEmpty)
+                  Text(
+                    c.notes!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
               ],
-            ],
+            ),
           ),
-        ),
+          const SizedBox(width: 12),
+          StatusDotLabel(
+            label: appointmentStatusLabel(c.status),
+            tone: appointmentStatusTone(c.status),
+          ),
+        ],
       ),
     );
   }
@@ -196,42 +188,32 @@ class _CheckInDetailSheetState extends ConsumerState<_CheckInDetailSheet> {
   Widget build(BuildContext context) {
     final row = widget.row;
     final c = row.call;
-    final theme = Theme.of(context);
     return CareSheetFrame(
       title: row.patientLabel,
+      subtitle: _whenFormat.format(c.scheduledAt.toLocal()),
       children: [
-        Row(
-          children: [
-            StatusChip(
-              label: appointmentStatusLabel(c.status),
-              tone: appointmentStatusTone(c.status),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                _whenFormat.format(c.scheduledAt.toLocal()),
-                style: theme.textTheme.bodyMedium,
-              ),
-            ),
-          ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: StatusDotLabel(
+            label: appointmentStatusLabel(c.status),
+            tone: appointmentStatusTone(c.status),
+          ),
         ),
-        const SizedBox(height: 8),
-        Text('Coach: ${row.coachLabel}'),
-        if ((row.patientPhone ?? '').isNotEmpty) Text('Patient phone: ${row.patientPhone}'),
         const SizedBox(height: 16),
-        Text('Change status', style: theme.textTheme.titleSmall),
+        DetailLine(label: 'Coach', value: row.coachLabel),
+        if ((row.patientPhone ?? '').isNotEmpty)
+          DetailLine(label: 'Patient phone', value: row.patientPhone!),
+        const Divider(height: 24),
+        const Overline('Next step'),
         const SizedBox(height: 8),
         StatusActions(current: c.status, busy: _busy, onPick: _changeStatus),
-        const SizedBox(height: 16),
+        const Divider(height: 32),
         TextField(
           controller: _notes,
           minLines: 2,
           maxLines: 6,
           textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(
-            labelText: 'Notes',
-            prefixIcon: Icon(Icons.notes_outlined),
-          ),
+          decoration: const InputDecoration(labelText: 'Notes'),
         ),
         const SizedBox(height: 16),
         AnimatedConfirmButton(
@@ -363,7 +345,6 @@ class _CreateCheckInSheetState extends ConsumerState<_CreateCheckInSheet> {
           textCapitalization: TextCapitalization.sentences,
           decoration: const InputDecoration(
             labelText: 'Notes (optional)',
-            prefixIcon: Icon(Icons.notes_outlined),
           ),
         ),
         const SizedBox(height: 16),

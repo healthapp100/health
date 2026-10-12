@@ -1,69 +1,72 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/design_system.dart';
-import '../../core/widgets/responsive.dart';
-import '../../core/widgets/state_widgets.dart';
 import 'services_providers.dart';
+import 'services_widgets.dart';
 
 /// Playback is external (url_launcher opens the YouTube/Drive link) rather than an embedded
-/// player — this app has no video-player/WebView dependency declared, and adding one risks
-/// breaking the Flutter Web build (see the earlier decision against youtube_player_flutter for
-/// the Learn module's video links, same reasoning here).
+/// player: this app has no video-player/WebView dependency, and adding one risks breaking the
+/// Flutter Web build.
 class DailyVideosScreen extends ConsumerWidget {
   const DailyVideosScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final videosAsync = ref.watch(visibleDailyVideosProvider);
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Daily Videos')),
-      body: ResponsiveContent(
-        child: videosAsync.when(
-          data: (videos) {
-            if (videos.isEmpty) {
-              return const EmptyState(
-                icon: Icons.play_circle_outline,
-                title: 'No videos available right now',
-                subtitle: 'Check back soon — new videos are added regularly.',
-              );
-            }
-            return ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: videos.length,
-              itemBuilder: (context, index) {
-                final video = videos[index];
-                return AnimatedListEntry(
-                  index: index,
-                  child: Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.play_circle_outline),
-                      title: Text(video.title),
-                      subtitle: video.description != null ? Text(video.description!) : null,
-                      trailing: const Icon(Icons.open_in_new),
-                      onTap: () async {
-                        final uri = Uri.parse(video.videoUrl);
-                        final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-                        if (!opened && context.mounted) {
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(const SnackBar(content: Text('Could not open the video')));
-                        }
-                      },
+    final theme = Theme.of(context);
+    final p = Palette.of(context);
+    return ServicesPage(
+      title: 'Daily videos',
+      intro: 'Short videos from your care team. Each one stays up for a limited time.',
+      data: ref.watch(visibleDailyVideosProvider),
+      onRetry: () => ref.invalidate(visibleDailyVideosProvider),
+      emptyTitle: 'No videos right now',
+      emptySubtitle: 'New videos appear here when your care team publishes them.',
+      builder: (context, videos) => [
+        RuledList(
+          children: [
+            for (var i = 0; i < videos.length; i++)
+              AnimatedListEntry(
+                index: i,
+                child: InkWell(
+                  hoverColor: p.pine.withValues(alpha: 0.05),
+                  onTap: () => openExternalLink(
+                    context,
+                    webUri(videos[i].videoUrl),
+                    failure: 'Could not open the video.',
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(videos[i].title, style: theme.textTheme.titleLarge),
+                              if (videos[i].description != null) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  videos[i].description!,
+                                  style: theme.textTheme.bodyMedium?.copyWith(color: p.inkMuted),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Text('Watch', style: theme.textTheme.labelLarge?.copyWith(color: p.pine)),
+                        const SizedBox(width: 4),
+                        Icon(Icons.open_in_new, size: 16, color: p.pine),
+                      ],
                     ),
                   ),
-                );
-              },
-            );
-          },
-          loading: () => const Padding(
-            padding: EdgeInsets.all(16),
-            child: SkeletonList(count: 3),
-          ),
-          error: (e, _) => ErrorState(message: '$e'),
+                ),
+              ),
+          ],
         ),
-      ),
+      ],
     );
   }
 }

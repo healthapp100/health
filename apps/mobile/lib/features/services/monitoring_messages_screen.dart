@@ -2,62 +2,54 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/design_system.dart';
-import '../../core/widgets/responsive.dart';
-import '../../core/widgets/state_widgets.dart';
 import 'services_providers.dart';
+import 'services_widgets.dart';
 
 class MonitoringMessagesScreen extends ConsumerWidget {
   const MonitoringMessagesScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final messagesAsync = ref.watch(ownMonitoringMessagesProvider);
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Daily Monitoring')),
-      body: ResponsiveContent(
-        child: messagesAsync.when(
-          data: (messages) {
-            if (messages.isEmpty) {
-              return const EmptyState(
-                icon: Icons.campaign_outlined,
-                title: 'No messages yet',
-                subtitle: 'Your care team will send updates and advice here.',
-              );
-            }
-            return ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: messages.length,
-              itemBuilder: (context, index) {
-                final message = messages[index];
-                return AnimatedListEntry(
-                  index: index,
-                  child: Card(
-                    child: ListTile(
-                      leading: Icon(
-                        message.isBroadcast ? Icons.campaign_outlined : Icons.person_outline,
+    final theme = Theme.of(context);
+    final p = Palette.of(context);
+    return ServicesPage(
+      title: 'Daily monitoring',
+      intro: 'Updates and advice from your care team. This is wellness guidance, not a diagnosis.',
+      data: ref.watch(ownMonitoringMessagesProvider),
+      onRetry: () => ref.invalidate(ownMonitoringMessagesProvider),
+      emptyTitle: 'No messages yet',
+      emptySubtitle: 'Updates from your care team will appear here.',
+      builder: (context, messages) => [
+        RuledList(
+          children: [
+            for (var i = 0; i < messages.length; i++)
+              AnimatedListEntry(
+                index: i,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Overline(
+                        '${DateFormat('d MMM').format(messages[i].createdAt)}'
+                        ' · ${messages[i].isBroadcast ? 'To everyone' : 'For you'}',
                       ),
-                      title: Text(message.title),
-                      subtitle: Text(message.body),
-                      trailing: Text(
-                        DateFormat('d MMM').format(message.createdAt),
-                        style: Theme.of(context).textTheme.bodySmall,
+                      const SizedBox(height: 6),
+                      Text(messages[i].title, style: theme.textTheme.titleLarge),
+                      const SizedBox(height: 4),
+                      Text(
+                        messages[i].body,
+                        style: theme.textTheme.bodyMedium?.copyWith(color: p.ink),
                       ),
-                      isThreeLine: message.body.length > 40,
-                    ),
+                    ],
                   ),
-                );
-              },
-            );
-          },
-          loading: () => const Padding(
-            padding: EdgeInsets.all(16),
-            child: SkeletonList(count: 3),
-          ),
-          error: (e, _) => ErrorState(message: '$e'),
+                ),
+              ),
+          ],
         ),
-      ),
+      ],
     );
   }
 }

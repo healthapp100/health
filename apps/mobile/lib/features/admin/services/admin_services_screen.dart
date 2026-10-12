@@ -3,40 +3,56 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/providers/service_providers.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/design_system.dart';
 import '../../../core/widgets/responsive.dart';
 import '../../../core/widgets/state_widgets.dart';
+import '../../../models/profile.dart' show ProviderDirectoryEntry;
 import '../../../models/services_models.dart';
 import '../../care/care_providers.dart';
+import '../people/people_service.dart' show friendlyError;
+import '../shared/admin_widgets.dart';
 import 'admin_services_providers.dart';
 
-/// Shared "are you sure?" gate for every delete button on this screen — none of the five
-/// sub-modules' delete actions originally had one (unlike Learn/Blogs/Seminars, which all
-/// confirm before deleting), so a single misclick permanently destroyed a monitoring message,
-/// video, or directory listing with no undo. Returns true only if the admin confirmed.
 void _showInvalid(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 }
 
-Future<bool> _confirmDelete(BuildContext context, String itemLabel) async {
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Delete?'),
-      content: Text('"$itemLabel" will be permanently deleted. This cannot be undone.'),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Delete')),
-      ],
-    ),
+/// Shared gate for every delete on this screen: a single misclick must never destroy a message,
+/// video or directory listing with no undo. Returns true only if the admin confirmed.
+Future<bool> _confirmDelete(BuildContext context, String itemLabel) {
+  return confirmAction(
+    context,
+    title: 'Delete this item?',
+    body: '"$itemLabel" will be deleted for good. This cannot be undone.',
+    action: 'Delete',
+    destructive: true,
   );
-  return confirmed ?? false;
 }
 
-/// One admin screen with a tab per Services sub-module (Daily Monitoring, Daily Videos, Lab
-/// directory, Health Kit directory, Medicines) — each tab's form is short enough (a handful of
-/// fields) that a single consolidated screen stays easier to navigate than five separate admin
-/// routes would, unlike Learn/Blogs/Seminars which each warranted their own full screen.
+/// Runs a delete after confirmation and reports a failure instead of swallowing it.
+Future<void> _deleteWithConfirm(
+  BuildContext context,
+  String label,
+  Future<void> Function() delete,
+) async {
+  if (!await _confirmDelete(context, label)) return;
+  try {
+    await delete();
+  } catch (e) {
+    if (context.mounted) _showInvalid(context, 'Could not delete. ${friendlyError(e)}');
+  }
+}
+
+Future<T?> _openSheet<T>(BuildContext context, Widget Function(BuildContext) builder) {
+  return showModalBottomSheet<T>(context: context, isScrollControlled: true, builder: builder);
+}
+
+String? _blankToNull(String text) => text.trim().isEmpty ? null : text.trim();
+
+/// One staff screen with a tab per Services directory (daily messages, videos, labs, health
+/// kits, medicines, doctor info). Each form is only a handful of fields, so one consolidated
+/// screen is easier to move around than six separate routes.
 class AdminServicesScreen extends ConsumerStatefulWidget {
   const AdminServicesScreen({super.key});
 
@@ -62,35 +78,125 @@ class _AdminServicesScreenState extends ConsumerState<AdminServicesScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Services'),
-        bottom: TabBar(
-          controller: _tabController,
-          isScrollable: true,
-          tabs: const [
-            Tab(text: 'Daily Monitoring'),
-            Tab(text: 'Daily Videos'),
-            Tab(text: 'Lab directory'),
-            Tab(text: 'Health kits'),
-            Tab(text: 'Medicines'),
-            Tab(text: 'Doctor info'),
-          ],
-        ),
+    return ResponsiveContent(
+      maxWidth: 1000,
+      child: Column(
+        children: [
+          const PageHeader(
+            overline: 'Staff',
+            title: 'Services',
+            subtitle: 'The directories and daily content patients see.',
+            padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TabBar(
+              controller: _tabController,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              tabs: const [
+                Tab(text: 'Daily messages'),
+                Tab(text: 'Daily videos'),
+                Tab(text: 'Labs'),
+                Tab(text: 'Health kits'),
+                Tab(text: 'Medicines'),
+                Tab(text: 'Doctor info'),
+              ],
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: const [
+                _MonitoringMessagesTab(),
+                _DailyVideosTab(),
+                _LabDirectoryTab(),
+                _HealthKitsTab(),
+                _MedicinesTab(),
+                _DoctorContactInfoTab(),
+              ],
+            ),
+          ),
+        ],
       ),
-      body: ResponsiveContent(
-        child: TabBarView(
-          controller: _tabController,
-          children: const [
-            _MonitoringMessagesTab(),
-            _DailyVideosTab(),
-            _LabDirectoryTab(),
-            _HealthKitsTab(),
-            _MedicinesTab(),
-            _DoctorContactInfoTab(),
-          ],
+    );
+  }
+}
+
+/// A tab body: an "Add" action on top and the items as one ruled list below. Loading, error and
+/// empty states are handled here so the six tabs behave identically.
+class _DirectoryTab<T> extends StatelessWidget {
+  final AsyncValue<List<T>> async;
+  final String addLabel;
+  final VoidCallback? onAdd;
+  final IconData emptyIcon;
+  final String emptyTitle;
+  final String? emptySubtitle;
+  final Widget Function(T item) rowBuilder;
+
+  const _DirectoryTab({
+    required this.async,
+    required this.addLabel,
+    required this.onAdd,
+    required this.emptyIcon,
+    required this.emptyTitle,
+    required this.rowBuilder,
+    this.emptySubtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (onAdd != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+            child: OutlinedButton.icon(
+              onPressed: onAdd,
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(addLabel),
+            ),
+          ),
+        Expanded(
+          child: async.when(
+            data: (items) {
+              if (items.isEmpty) {
+                return EmptyState(icon: emptyIcon, title: emptyTitle, subtitle: emptySubtitle);
+              }
+              return ListView(
+                padding: EdgeInsets.fromLTRB(20, onAdd == null ? 14 : 0, 20, 32),
+                children: [
+                  AnimatedListEntry(
+                    index: 0,
+                    child: RuledList(children: [for (final item in items) rowBuilder(item)]),
+                  ),
+                ],
+              );
+            },
+            loading: () =>
+                const Padding(padding: EdgeInsets.all(20), child: SkeletonList(count: 3)),
+            error: (e, _) => ErrorState(message: humanizeError(e)),
+          ),
         ),
-      ),
+      ],
+    );
+  }
+}
+
+class _DeleteButton extends StatelessWidget {
+  final VoidCallback onPressed;
+  final String label;
+  const _DeleteButton({required this.onPressed, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      icon: const Icon(Icons.delete_outline, size: 20),
+      tooltip: 'Delete $label',
+      color: Palette.of(context).inkMuted,
+      onPressed: onPressed,
     );
   }
 }
@@ -100,65 +206,35 @@ class _MonitoringMessagesTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final messagesAsync = ref.watch(adminMonitoringMessagesProvider);
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showMessageSheet(context, ref),
-        icon: const Icon(Icons.add),
-        label: const Text('New message'),
+    return _DirectoryTab<MonitoringMessage>(
+      async: ref.watch(adminMonitoringMessagesProvider),
+      addLabel: 'New message',
+      onAdd: () => _openSheet(context, (_) => const _MonitoringMessageForm()),
+      emptyIcon: Icons.campaign_outlined,
+      emptyTitle: 'No messages sent yet',
+      emptySubtitle: 'Messages to all patients, or to one patient, will be listed here.',
+      rowBuilder: (message) => RuledRow(
+        title: message.title,
+        subtitle: message.body,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StatusChip(
+              label: message.isBroadcast ? 'All patients' : 'One patient',
+              tone: message.isBroadcast ? StatusTone.info : StatusTone.neutral,
+            ),
+            _DeleteButton(
+              label: message.title,
+              onPressed: () => _deleteWithConfirm(
+                context,
+                message.title,
+                () =>
+                    ref.read(servicesDirectoryServiceProvider).deleteMonitoringMessage(message.id),
+              ),
+            ),
+          ],
+        ),
       ),
-      body: messagesAsync.when(
-        data: (messages) {
-          if (messages.isEmpty) {
-            return const ActionableEmptyState(icon: Icons.campaign_outlined, title: 'No messages sent yet');
-          }
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: messages.length,
-            itemBuilder: (context, index) {
-              final message = messages[index];
-              return AnimatedListEntry(
-                index: index,
-                child: Card(
-                  child: ListTile(
-                    leading: Icon(message.isBroadcast ? Icons.campaign_outlined : Icons.person_outline),
-                    title: Text(message.title),
-                    subtitle: Text(message.body, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        StatusChip(
-                          label: message.isBroadcast ? 'Broadcast' : 'Targeted',
-                          tone: message.isBroadcast ? StatusTone.info : StatusTone.neutral,
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () async {
-                            if (!await _confirmDelete(context, message.title)) return;
-                            await ref
-                                .read(servicesDirectoryServiceProvider)
-                                .deleteMonitoringMessage(message.id);
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-        loading: () => const Padding(padding: EdgeInsets.all(16), child: SkeletonList(count: 3)),
-        error: (e, _) => ErrorState(message: '$e'),
-      ),
-    );
-  }
-
-  Future<void> _showMessageSheet(BuildContext context, WidgetRef ref) {
-    return showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => const _MonitoringMessageForm(),
     );
   }
 }
@@ -195,9 +271,7 @@ class _MonitoringMessageFormState extends ConsumerState<_MonitoringMessageForm> 
       await ref.read(servicesDirectoryServiceProvider).createMonitoringMessage(
             MonitoringMessage(
               id: '',
-              patientId: _isBroadcast
-                  ? null
-                  : (_patientIdController.text.trim().isEmpty ? null : _patientIdController.text.trim()),
+              patientId: _isBroadcast ? null : _blankToNull(_patientIdController.text),
               title: title,
               body: body,
               createdBy: '',
@@ -206,68 +280,59 @@ class _MonitoringMessageFormState extends ConsumerState<_MonitoringMessageForm> 
           );
       return true;
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not send. $e')));
-      }
+      if (mounted) _showInvalid(context, 'Could not send. ${friendlyError(e)}');
       return false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('New monitoring message', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 16),
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: true, label: Text('Broadcast (all patients)')),
-              ButtonSegment(value: false, label: Text('One patient')),
-            ],
-            selected: {_isBroadcast},
-            onSelectionChanged: (s) => setState(() => _isBroadcast = s.first),
-          ),
-          if (!_isBroadcast) ...[
-            const SizedBox(height: 12),
-            TextField(
-              controller: _patientIdController,
-              decoration: const InputDecoration(
-                labelText: 'Patient profile ID (uuid)',
-                helperText: 'Found in Supabase → profiles table',
-              ),
-            ),
+    return SheetFrame(
+      title: 'New daily message',
+      children: [
+        SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: true, label: Text('All patients')),
+            ButtonSegment(value: false, label: Text('One patient')),
           ],
-          const SizedBox(height: 12),
-          TextField(controller: _titleController, decoration: const InputDecoration(labelText: 'Title')),
+          selected: {_isBroadcast},
+          onSelectionChanged: (s) => setState(() => _isBroadcast = s.first),
+        ),
+        if (!_isBroadcast) ...[
           const SizedBox(height: 12),
           TextField(
-            controller: _bodyController,
-            maxLines: 4,
-            decoration: const InputDecoration(labelText: 'Message'),
-          ),
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            child: AnimatedConfirmButton(
-              label: 'Send',
-              successLabel: 'Sent',
-              onPressed: _save,
-              onSuccessComplete: () {
-                if (mounted) Navigator.of(context).pop();
-              },
+            controller: _patientIdController,
+            decoration: const InputDecoration(
+              labelText: 'Patient profile ID',
+              helperText: 'Copy it from the profiles table in Supabase.',
             ),
           ),
         ],
-      ),
+        const SizedBox(height: 12),
+        TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(labelText: 'Title'),
+            ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _bodyController,
+          maxLines: 4,
+          decoration: const InputDecoration(labelText: 'Message'),
+        ),
+        const SizedBox(height: 20),
+        SizedBox(
+          width: double.infinity,
+          child: AnimatedConfirmButton(
+            label: 'Send message',
+            successLabel: 'Sent',
+            onPressed: _save,
+            onSuccessComplete: () {
+              if (mounted) Navigator.of(context).pop();
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -277,68 +342,40 @@ class _DailyVideosTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final videosAsync = ref.watch(adminDailyVideosProvider);
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showModalBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          builder: (context) => const _DailyVideoForm(),
+    return _DirectoryTab<DailyVideo>(
+      async: ref.watch(adminDailyVideosProvider),
+      addLabel: 'Add video',
+      onAdd: () => _openSheet(context, (_) => const _DailyVideoForm()),
+      emptyIcon: Icons.play_circle_outline,
+      emptyTitle: 'No videos yet',
+      emptySubtitle: 'Add a link and patients will see it in their daily videos.',
+      rowBuilder: (video) => RuledRow(
+        title: video.title,
+        subtitle: video.isExpired
+            ? 'Expired ${DateFormat('d MMM').format(video.expiresAt!)}'
+            : video.isCurrentlyVisible
+                ? 'Visible now'
+                : 'Scheduled for ${DateFormat('d MMM, h:mm a').format(video.publishAt)}',
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StatusChip(
+              label:
+                  video.isExpired ? 'Expired' : (video.isCurrentlyVisible ? 'Live' : 'Scheduled'),
+              tone: video.isExpired
+                  ? StatusTone.neutral
+                  : (video.isCurrentlyVisible ? StatusTone.success : StatusTone.info),
+            ),
+            _DeleteButton(
+              label: video.title,
+              onPressed: () => _deleteWithConfirm(
+                context,
+                video.title,
+                () => ref.read(servicesDirectoryServiceProvider).deleteVideo(video.id),
+              ),
+            ),
+          ],
         ),
-        icon: const Icon(Icons.add),
-        label: const Text('Add video'),
-      ),
-      body: videosAsync.when(
-        data: (videos) {
-          if (videos.isEmpty) {
-            return const ActionableEmptyState(icon: Icons.play_circle_outline, title: 'No videos yet');
-          }
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: videos.length,
-            itemBuilder: (context, index) {
-              final video = videos[index];
-              return AnimatedListEntry(
-                index: index,
-                child: Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.play_circle_outline),
-                    title: Text(video.title),
-                    subtitle: Text(
-                      video.isExpired
-                          ? 'Expired ${DateFormat('d MMM').format(video.expiresAt!)}'
-                          : video.isCurrentlyVisible
-                              ? 'Visible now'
-                              : 'Scheduled ${DateFormat('d MMM, h:mm a').format(video.publishAt)}',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        StatusChip(
-                          label: video.isExpired
-                              ? 'Expired'
-                              : (video.isCurrentlyVisible ? 'Live' : 'Scheduled'),
-                          tone: video.isExpired
-                              ? StatusTone.neutral
-                              : (video.isCurrentlyVisible ? StatusTone.success : StatusTone.info),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () async {
-                            if (!await _confirmDelete(context, video.title)) return;
-                            await ref.read(servicesDirectoryServiceProvider).deleteVideo(video.id);
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-        loading: () => const Padding(padding: EdgeInsets.all(16), child: SkeletonList(count: 3)),
-        error: (e, _) => ErrorState(message: '$e'),
       ),
     );
   }
@@ -387,8 +424,7 @@ class _DailyVideoFormState extends ConsumerState<_DailyVideoForm> {
             DailyVideo(
               id: '',
               title: title,
-              description:
-                  _descriptionController.text.trim().isEmpty ? null : _descriptionController.text.trim(),
+              description: _blankToNull(_descriptionController.text),
               videoUrl: url,
               publishAt: DateTime.now(),
               expiresAt: _expiresAt,
@@ -398,127 +434,117 @@ class _DailyVideoFormState extends ConsumerState<_DailyVideoForm> {
           );
       return true;
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save. $e')));
-      }
+      if (mounted) _showInvalid(context, 'Could not save. ${friendlyError(e)}');
       return false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Add a daily video', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 16),
-          TextField(controller: _titleController, decoration: const InputDecoration(labelText: 'Title')),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _descriptionController,
-            decoration: const InputDecoration(labelText: 'Description (optional)'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _urlController,
-            decoration: const InputDecoration(labelText: 'YouTube or Google Drive link'),
-          ),
-          const SizedBox(height: 8),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.timer_outlined),
-            title: const Text('Expires on'),
-            subtitle: Text(_expiresAt == null ? 'Never' : DateFormat('d MMM yyyy').format(_expiresAt!)),
-            trailing: TextButton(onPressed: _pickExpiry, child: const Text('Set')),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: AnimatedConfirmButton(
-              label: 'Add video',
-              successLabel: 'Added',
-              onPressed: _save,
-              onSuccessComplete: () {
-                if (mounted) Navigator.of(context).pop();
-              },
+    final theme = Theme.of(context);
+    return SheetFrame(
+      title: 'Add a daily video',
+      children: [
+        TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(labelText: 'Title'),
             ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _descriptionController,
+          decoration: const InputDecoration(labelText: 'Description (optional)'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _urlController,
+          decoration: const InputDecoration(labelText: 'YouTube or Google Drive link'),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                _expiresAt == null
+                    ? 'Never expires'
+                    : 'Expires on ${DateFormat('d MMM yyyy').format(_expiresAt!)}',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+            TextButton(
+              onPressed: _pickExpiry,
+              child: Text(_expiresAt == null ? 'Set expiry' : 'Change'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: AnimatedConfirmButton(
+            label: 'Add video',
+            successLabel: 'Added',
+            onPressed: _save,
+            onSuccessComplete: () {
+              if (mounted) Navigator.of(context).pop();
+            },
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
+
+/// Published switch used by the three directory forms.
+class _PublishedSwitch extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  const _PublishedSwitch({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: const Text('Visible to patients'),
+      value: value,
+      onChanged: onChanged,
+    );
+  }
+}
+
+String _kindLabel(String kind) => kind == 'clinic' ? 'Clinic' : 'Diagnostic center';
+
+String _categoryLabel(String category) =>
+    category.isEmpty ? category : '${category[0].toUpperCase()}${category.substring(1)}';
 
 class _LabDirectoryTab extends ConsumerWidget {
   const _LabDirectoryTab();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final entriesAsync = ref.watch(adminLabDirectoryProvider);
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showModalBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          builder: (context) => const _LabDirectoryForm(),
+    return _DirectoryTab<LabDirectoryEntry>(
+      async: ref.watch(adminLabDirectoryProvider),
+      addLabel: 'Add listing',
+      onAdd: () => _openSheet(context, (_) => const _LabDirectoryForm()),
+      emptyIcon: Icons.science_outlined,
+      emptyTitle: 'No listings yet',
+      emptySubtitle: 'Clinics and diagnostic centers you add will show up for patients.',
+      rowBuilder: (entry) => RuledRow(
+        title: entry.name,
+        subtitle: _kindLabel(entry.kind),
+        onTap: () => _openSheet(context, (_) => _LabDirectoryForm(existing: entry)),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!entry.published) const StatusChip(label: 'Draft', tone: StatusTone.neutral),
+            _DeleteButton(
+              label: entry.name,
+              onPressed: () => _deleteWithConfirm(
+                context,
+                entry.name,
+                () => ref.read(servicesDirectoryServiceProvider).deleteLabEntry(entry.id),
+              ),
+            ),
+          ],
         ),
-        icon: const Icon(Icons.add),
-        label: const Text('Add listing'),
-      ),
-      body: entriesAsync.when(
-        data: (entries) {
-          if (entries.isEmpty) {
-            return const ActionableEmptyState(icon: Icons.science_outlined, title: 'No listings yet');
-          }
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              return AnimatedListEntry(
-                index: index,
-                child: Card(
-                  child: ListTile(
-                    title: Text(entry.name),
-                    subtitle: Text(entry.kind),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!entry.published)
-                          const Padding(
-                            padding: EdgeInsets.only(right: 8),
-                            child: StatusChip(label: 'Draft', tone: StatusTone.neutral),
-                          ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () async {
-                            if (!await _confirmDelete(context, entry.name)) return;
-                            await ref.read(servicesDirectoryServiceProvider).deleteLabEntry(entry.id);
-                          },
-                        ),
-                      ],
-                    ),
-                    onTap: () => showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      builder: (context) => _LabDirectoryForm(existing: entry),
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-        loading: () => const Padding(padding: EdgeInsets.all(16), child: SkeletonList(count: 3)),
-        error: (e, _) => ErrorState(message: '$e'),
       ),
     );
   }
@@ -572,13 +598,13 @@ class _LabDirectoryFormState extends ConsumerState<_LabDirectoryForm> {
         id: widget.existing?.id ?? '',
         name: name,
         kind: _kind,
-        doctorName: _doctorController.text.trim().isEmpty ? null : _doctorController.text.trim(),
-        contactPhone: _phoneController.text.trim().isEmpty ? null : _phoneController.text.trim(),
-        contactEmail: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
-        address: _addressController.text.trim().isEmpty ? null : _addressController.text.trim(),
-        services: _servicesController.text.trim().isEmpty ? null : _servicesController.text.trim(),
-        timings: _timingsController.text.trim().isEmpty ? null : _timingsController.text.trim(),
-        externalLink: _linkController.text.trim().isEmpty ? null : _linkController.text.trim(),
+        doctorName: _blankToNull(_doctorController.text),
+        contactPhone: _blankToNull(_phoneController.text),
+        contactEmail: _blankToNull(_emailController.text),
+        address: _blankToNull(_addressController.text),
+        services: _blankToNull(_servicesController.text),
+        timings: _blankToNull(_timingsController.text),
+        externalLink: _blankToNull(_linkController.text),
         published: _published,
       );
       final service = ref.read(servicesDirectoryServiceProvider);
@@ -589,99 +615,80 @@ class _LabDirectoryFormState extends ConsumerState<_LabDirectoryForm> {
       }
       return true;
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save. $e')));
-      }
+      if (mounted) _showInvalid(context, 'Could not save. ${friendlyError(e)}');
       return false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.existing == null ? 'Add lab listing' : 'Edit lab listing',
-              style: Theme.of(context).textTheme.titleLarge,
+    return SheetFrame(
+      title: widget.existing == null ? 'Add lab listing' : 'Edit lab listing',
+      children: [
+        TextField(
+            controller: _nameController,
+            decoration: const InputDecoration(labelText: 'Name'),
             ),
-            const SizedBox(height: 16),
-            TextField(controller: _nameController, decoration: const InputDecoration(labelText: 'Name')),
-            const SizedBox(height: 12),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'clinic', label: Text('Clinic')),
-                ButtonSegment(value: 'diagnostic_center', label: Text('Diagnostic center')),
-              ],
-              selected: {_kind},
-              onSelectionChanged: (s) => setState(() => _kind = s.first),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _doctorController,
-              decoration: const InputDecoration(labelText: 'Doctor name (optional)'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _phoneController,
-              decoration: const InputDecoration(labelText: 'Contact phone'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _emailController,
-              decoration: const InputDecoration(labelText: 'Contact email'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _addressController,
-              decoration: const InputDecoration(labelText: 'Address'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _servicesController,
-              decoration: const InputDecoration(labelText: 'Services offered'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _timingsController,
-              decoration: const InputDecoration(labelText: 'Timings'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _linkController,
-              decoration: const InputDecoration(labelText: 'External link (optional)'),
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Published'),
-              value: _published,
-              onChanged: (v) => setState(() => _published = v),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: AnimatedConfirmButton(
-                label: widget.existing == null ? 'Add' : 'Save changes',
-                successLabel: 'Saved',
-                onPressed: _save,
-                onSuccessComplete: () {
-                  if (mounted) Navigator.of(context).pop();
-                },
-              ),
-            ),
+        const SizedBox(height: 12),
+        SegmentedButton<String>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: 'clinic', label: Text('Clinic')),
+            ButtonSegment(value: 'diagnostic_center', label: Text('Diagnostic center')),
           ],
+          selected: {_kind},
+          onSelectionChanged: (s) => setState(() => _kind = s.first),
         ),
-      ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _doctorController,
+          decoration: const InputDecoration(labelText: 'Doctor name (optional)'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _phoneController,
+          decoration: const InputDecoration(labelText: 'Contact phone'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _emailController,
+          decoration: const InputDecoration(labelText: 'Contact email'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _addressController,
+          decoration: const InputDecoration(labelText: 'Address'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _servicesController,
+          decoration: const InputDecoration(labelText: 'Services offered'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _timingsController,
+          decoration: const InputDecoration(labelText: 'Timings'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _linkController,
+          decoration: const InputDecoration(labelText: 'Website link (optional)'),
+        ),
+        const SizedBox(height: 8),
+        _PublishedSwitch(value: _published, onChanged: (v) => setState(() => _published = v)),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: AnimatedConfirmButton(
+            label: widget.existing == null ? 'Add listing' : 'Save changes',
+            successLabel: 'Saved',
+            onPressed: _save,
+            onSuccessComplete: () {
+              if (mounted) Navigator.of(context).pop();
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -691,53 +698,31 @@ class _HealthKitsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final entriesAsync = ref.watch(adminHealthKitsProvider);
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showModalBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          builder: (context) => const _HealthKitForm(),
+    return _DirectoryTab<HealthKitEntry>(
+      async: ref.watch(adminHealthKitsProvider),
+      addLabel: 'Add item',
+      onAdd: () => _openSheet(context, (_) => const _HealthKitForm()),
+      emptyIcon: Icons.fitness_center_outlined,
+      emptyTitle: 'No items yet',
+      emptySubtitle: 'Devices, kits and equipment you add will show up for patients.',
+      rowBuilder: (entry) => RuledRow(
+        title: entry.name,
+        subtitle: _categoryLabel(entry.category),
+        onTap: () => _openSheet(context, (_) => _HealthKitForm(existing: entry)),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!entry.published) const StatusChip(label: 'Draft', tone: StatusTone.neutral),
+            _DeleteButton(
+              label: entry.name,
+              onPressed: () => _deleteWithConfirm(
+                context,
+                entry.name,
+                () => ref.read(servicesDirectoryServiceProvider).deleteHealthKit(entry.id),
+              ),
+            ),
+          ],
         ),
-        icon: const Icon(Icons.add),
-        label: const Text('Add item'),
-      ),
-      body: entriesAsync.when(
-        data: (entries) {
-          if (entries.isEmpty) {
-            return const ActionableEmptyState(icon: Icons.fitness_center_outlined, title: 'No items yet');
-          }
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              return AnimatedListEntry(
-                index: index,
-                child: Card(
-                  child: ListTile(
-                    title: Text(entry.name),
-                    subtitle: Text(entry.category),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () async {
-                        if (!await _confirmDelete(context, entry.name)) return;
-                        await ref.read(servicesDirectoryServiceProvider).deleteHealthKit(entry.id);
-                      },
-                    ),
-                    onTap: () => showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      builder: (context) => _HealthKitForm(existing: entry),
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-        loading: () => const Padding(padding: EdgeInsets.all(16), child: SkeletonList(count: 3)),
-        error: (e, _) => ErrorState(message: '$e'),
       ),
     );
   }
@@ -753,7 +738,8 @@ class _HealthKitForm extends ConsumerStatefulWidget {
 
 class _HealthKitFormState extends ConsumerState<_HealthKitForm> {
   late final _nameController = TextEditingController(text: widget.existing?.name ?? '');
-  late final _descriptionController = TextEditingController(text: widget.existing?.description ?? '');
+  late final _descriptionController =
+      TextEditingController(text: widget.existing?.description ?? '');
   late final _supplierController = TextEditingController(text: widget.existing?.supplierName ?? '');
   late final _purchaseLinkController =
       TextEditingController(text: widget.existing?.purchaseLink ?? '');
@@ -787,14 +773,10 @@ class _HealthKitFormState extends ConsumerState<_HealthKitForm> {
         id: widget.existing?.id ?? '',
         name: name,
         category: _category,
-        description:
-            _descriptionController.text.trim().isEmpty ? null : _descriptionController.text.trim(),
-        supplierName:
-            _supplierController.text.trim().isEmpty ? null : _supplierController.text.trim(),
-        purchaseLink:
-            _purchaseLinkController.text.trim().isEmpty ? null : _purchaseLinkController.text.trim(),
-        instructions:
-            _instructionsController.text.trim().isEmpty ? null : _instructionsController.text.trim(),
+        description: _blankToNull(_descriptionController.text),
+        supplierName: _blankToNull(_supplierController.text),
+        purchaseLink: _blankToNull(_purchaseLinkController.text),
+        instructions: _blankToNull(_instructionsController.text),
         published: _published,
       );
       final service = ref.read(servicesDirectoryServiceProvider);
@@ -805,87 +787,67 @@ class _HealthKitFormState extends ConsumerState<_HealthKitForm> {
       }
       return true;
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save. $e')));
-      }
+      if (mounted) _showInvalid(context, 'Could not save. ${friendlyError(e)}');
       return false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.existing == null ? 'Add health kit item' : 'Edit health kit item',
-              style: Theme.of(context).textTheme.titleLarge,
+    return SheetFrame(
+      title: widget.existing == null ? 'Add health kit item' : 'Edit health kit item',
+      children: [
+        TextField(
+            controller: _nameController,
+            decoration: const InputDecoration(labelText: 'Name'),
             ),
-            const SizedBox(height: 16),
-            TextField(controller: _nameController, decoration: const InputDecoration(labelText: 'Name')),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _category,
-              decoration: const InputDecoration(labelText: 'Category'),
-              items: const [
-                DropdownMenuItem(value: 'device', child: Text('Device')),
-                DropdownMenuItem(value: 'kit', child: Text('Kit')),
-                DropdownMenuItem(value: 'equipment', child: Text('Equipment')),
-              ],
-              onChanged: (v) => setState(() => _category = v ?? _category),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _descriptionController,
-              decoration: const InputDecoration(labelText: 'Description'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _supplierController,
-              decoration: const InputDecoration(labelText: 'Supplier name'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _purchaseLinkController,
-              decoration: const InputDecoration(labelText: 'Purchase link'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _instructionsController,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Instructions'),
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Published'),
-              value: _published,
-              onChanged: (v) => setState(() => _published = v),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: AnimatedConfirmButton(
-                label: widget.existing == null ? 'Add' : 'Save changes',
-                successLabel: 'Saved',
-                onPressed: _save,
-                onSuccessComplete: () {
-                  if (mounted) Navigator.of(context).pop();
-                },
-              ),
-            ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: _category,
+          decoration: const InputDecoration(labelText: 'Category'),
+          items: const [
+            DropdownMenuItem(value: 'device', child: Text('Device')),
+            DropdownMenuItem(value: 'kit', child: Text('Kit')),
+            DropdownMenuItem(value: 'equipment', child: Text('Equipment')),
           ],
+          onChanged: (v) => setState(() => _category = v ?? _category),
         ),
-      ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _descriptionController,
+          decoration: const InputDecoration(labelText: 'Description'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _supplierController,
+          decoration: const InputDecoration(labelText: 'Supplier name'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _purchaseLinkController,
+          decoration: const InputDecoration(labelText: 'Purchase link'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _instructionsController,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Instructions'),
+        ),
+        const SizedBox(height: 8),
+        _PublishedSwitch(value: _published, onChanged: (v) => setState(() => _published = v)),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: AnimatedConfirmButton(
+            label: widget.existing == null ? 'Add item' : 'Save changes',
+            successLabel: 'Saved',
+            onPressed: _save,
+            onSuccessComplete: () {
+              if (mounted) Navigator.of(context).pop();
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -895,53 +857,31 @@ class _MedicinesTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final medicinesAsync = ref.watch(adminMedicinesProvider);
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showModalBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          builder: (context) => const _MedicineForm(),
+    return _DirectoryTab<MedicineInfo>(
+      async: ref.watch(adminMedicinesProvider),
+      addLabel: 'Add medicine',
+      onAdd: () => _openSheet(context, (_) => const _MedicineForm()),
+      emptyIcon: Icons.medication_outlined,
+      emptyTitle: 'No entries yet',
+      emptySubtitle: 'Medicine information you add will show up for patients.',
+      rowBuilder: (medicine) => RuledRow(
+        title: medicine.name,
+        subtitle: medicine.category,
+        onTap: () => _openSheet(context, (_) => _MedicineForm(existing: medicine)),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!medicine.published) const StatusChip(label: 'Draft', tone: StatusTone.neutral),
+            _DeleteButton(
+              label: medicine.name,
+              onPressed: () => _deleteWithConfirm(
+                context,
+                medicine.name,
+                () => ref.read(servicesDirectoryServiceProvider).deleteMedicine(medicine.id),
+              ),
+            ),
+          ],
         ),
-        icon: const Icon(Icons.add),
-        label: const Text('Add medicine'),
-      ),
-      body: medicinesAsync.when(
-        data: (medicines) {
-          if (medicines.isEmpty) {
-            return const ActionableEmptyState(icon: Icons.medication_outlined, title: 'No entries yet');
-          }
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: medicines.length,
-            itemBuilder: (context, index) {
-              final medicine = medicines[index];
-              return AnimatedListEntry(
-                index: index,
-                child: Card(
-                  child: ListTile(
-                    title: Text(medicine.name),
-                    subtitle: medicine.category != null ? Text(medicine.category!) : null,
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () async {
-                        if (!await _confirmDelete(context, medicine.name)) return;
-                        await ref.read(servicesDirectoryServiceProvider).deleteMedicine(medicine.id);
-                      },
-                    ),
-                    onTap: () => showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      builder: (context) => _MedicineForm(existing: medicine),
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        },
-        loading: () => const Padding(padding: EdgeInsets.all(16), child: SkeletonList(count: 3)),
-        error: (e, _) => ErrorState(message: '$e'),
       ),
     );
   }
@@ -958,7 +898,8 @@ class _MedicineForm extends ConsumerStatefulWidget {
 class _MedicineFormState extends ConsumerState<_MedicineForm> {
   late final _nameController = TextEditingController(text: widget.existing?.name ?? '');
   late final _categoryController = TextEditingController(text: widget.existing?.category ?? '');
-  late final _descriptionController = TextEditingController(text: widget.existing?.description ?? '');
+  late final _descriptionController =
+      TextEditingController(text: widget.existing?.description ?? '');
   late final _recommendationsController =
       TextEditingController(text: widget.existing?.recommendations ?? '');
   late final _linkController = TextEditingController(text: widget.existing?.externalLink ?? '');
@@ -988,13 +929,10 @@ class _MedicineFormState extends ConsumerState<_MedicineForm> {
       final draft = MedicineInfo(
         id: widget.existing?.id ?? '',
         name: name,
-        category: _categoryController.text.trim().isEmpty ? null : _categoryController.text.trim(),
-        description:
-            _descriptionController.text.trim().isEmpty ? null : _descriptionController.text.trim(),
-        recommendations: _recommendationsController.text.trim().isEmpty
-            ? null
-            : _recommendationsController.text.trim(),
-        externalLink: _linkController.text.trim().isEmpty ? null : _linkController.text.trim(),
+        category: _blankToNull(_categoryController.text),
+        description: _blankToNull(_descriptionController.text),
+        recommendations: _blankToNull(_recommendationsController.text),
+        externalLink: _blankToNull(_linkController.text),
         published: _published,
       );
       final service = ref.read(servicesDirectoryServiceProvider);
@@ -1005,85 +943,64 @@ class _MedicineFormState extends ConsumerState<_MedicineForm> {
       }
       return true;
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save. $e')));
-      }
+      if (mounted) _showInvalid(context, 'Could not save. ${friendlyError(e)}');
       return false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.existing == null ? 'Add medicine info' : 'Edit medicine info',
-              style: Theme.of(context).textTheme.titleLarge,
+    return SheetFrame(
+      title: widget.existing == null ? 'Add medicine info' : 'Edit medicine info',
+      children: [
+        TextField(
+            controller: _nameController,
+            decoration: const InputDecoration(labelText: 'Name'),
             ),
-            const SizedBox(height: 16),
-            TextField(controller: _nameController, decoration: const InputDecoration(labelText: 'Name')),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _categoryController,
-              decoration: const InputDecoration(labelText: 'Category (optional)'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _descriptionController,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Description'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _recommendationsController,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Recommendations'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _linkController,
-              decoration: const InputDecoration(labelText: 'External link (optional)'),
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Published'),
-              value: _published,
-              onChanged: (v) => setState(() => _published = v),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: AnimatedConfirmButton(
-                label: widget.existing == null ? 'Add' : 'Save changes',
-                successLabel: 'Saved',
-                onPressed: _save,
-                onSuccessComplete: () {
-                  if (mounted) Navigator.of(context).pop();
-                },
-              ),
-            ),
-          ],
+        const SizedBox(height: 12),
+        TextField(
+          controller: _categoryController,
+          decoration: const InputDecoration(labelText: 'Category (optional)'),
         ),
-      ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _descriptionController,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Description'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _recommendationsController,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Recommendations'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _linkController,
+          decoration: const InputDecoration(labelText: 'Link (optional)'),
+        ),
+        const SizedBox(height: 8),
+        _PublishedSwitch(value: _published, onChanged: (v) => setState(() => _published = v)),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: AnimatedConfirmButton(
+            label: widget.existing == null ? 'Add medicine' : 'Save changes',
+            successLabel: 'Saved',
+            onPressed: _save,
+            onSuccessComplete: () {
+              if (mounted) Navigator.of(context).pop();
+            },
+          ),
+        ),
+      ],
     );
   }
 }
 
-/// Supplementary contact/availability info shown alongside a verified doctor's existing
-/// provider_directory card — lists every verified doctor (from the same source the patient
-/// "Find a doctor" tab uses) so the admin picks who to add info for, rather than typing a raw
-/// profile ID by hand.
+/// Extra contact and availability info shown beside a verified doctor's directory card. It
+/// lists every verified doctor (the same source the patient "Find a doctor" tab uses), so staff
+/// pick a person instead of typing a profile ID.
 class _DoctorContactInfoTab extends ConsumerWidget {
   const _DoctorContactInfoTab();
 
@@ -1091,57 +1008,36 @@ class _DoctorContactInfoTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final doctorsAsync = ref.watch(verifiedDoctorsProvider);
     final contactInfoAsync = ref.watch(adminDoctorContactInfoProvider);
+    final contactByProviderId = {
+      for (final c in contactInfoAsync.valueOrNull ?? <DoctorContactInfo>[]) c.providerProfileId: c,
+    };
 
-    return doctorsAsync.when(
-      data: (doctors) {
-        if (doctors.isEmpty) {
-          return const ActionableEmptyState(
-            icon: Icons.medical_information_outlined,
-            title: 'No verified doctors yet',
-            subtitle: 'Verify a doctor\'s credentials first — see provider_credentials.',
-          );
-        }
-        final contactByProviderId = {
-          for (final c in contactInfoAsync.valueOrNull ?? <DoctorContactInfo>[])
-            c.providerProfileId: c,
-        };
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: doctors.length,
-          itemBuilder: (context, index) {
-            final doctor = doctors[index];
-            final info = contactByProviderId[doctor.profileId];
-            return AnimatedListEntry(
-              index: index,
-              child: Card(
-                child: ListTile(
-                  leading: const CircleAvatar(child: Icon(Icons.person)),
-                  title: Text(doctor.fullName),
-                  subtitle: Text(
-                    info == null
-                        ? 'No contact info added'
-                        : [
-                            if (info.contactPhone != null) info.contactPhone!,
-                            if (info.availability != null) info.availability!,
-                          ].join(' · '),
-                  ),
-                  trailing: TextButton(
-                    onPressed: () => showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      builder: (context) =>
-                          _DoctorContactInfoForm(doctorId: doctor.profileId, existing: info),
-                    ),
-                    child: Text(info == null ? 'Add' : 'Edit'),
-                  ),
-                ),
-              ),
-            );
-          },
+    return _DirectoryTab<ProviderDirectoryEntry>(
+      async: doctorsAsync,
+      addLabel: '',
+      onAdd: null,
+      emptyIcon: Icons.medical_information_outlined,
+      emptyTitle: 'No verified doctors yet',
+      emptySubtitle: 'Verify a doctor under People first, then add their contact info here.',
+      rowBuilder: (doctor) {
+        final info = contactByProviderId[doctor.profileId];
+        return RuledRow(
+          title: doctor.fullName,
+          subtitle: info == null
+              ? 'No contact info yet'
+              : [
+                  if (info.contactPhone != null) info.contactPhone!,
+                  if (info.availability != null) info.availability!,
+                ].join('  ·  '),
+          trailing: TextButton(
+            onPressed: () => _openSheet(
+              context,
+              (_) => _DoctorContactInfoForm(doctorId: doctor.profileId, existing: info),
+            ),
+            child: Text(info == null ? 'Add info' : 'Edit'),
+          ),
         );
       },
-      loading: () => const Padding(padding: EdgeInsets.all(16), child: SkeletonList(count: 3)),
-      error: (e, _) => ErrorState(message: '$e'),
     );
   }
 }
@@ -1183,80 +1079,65 @@ class _DoctorContactInfoFormState extends ConsumerState<_DoctorContactInfoForm> 
             DoctorContactInfo(
               id: widget.existing?.id ?? '',
               providerProfileId: widget.doctorId,
-              contactPhone: _phoneController.text.trim().isEmpty ? null : _phoneController.text.trim(),
-              contactEmail: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
-              consultationFee: _feeController.text.trim().isEmpty ? null : _feeController.text.trim(),
-              availability:
-                  _availabilityController.text.trim().isEmpty ? null : _availabilityController.text.trim(),
-              notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
+              contactPhone: _blankToNull(_phoneController.text),
+              contactEmail: _blankToNull(_emailController.text),
+              consultationFee: _blankToNull(_feeController.text),
+              availability: _blankToNull(_availabilityController.text),
+              notes: _blankToNull(_notesController.text),
               published: true,
             ),
           );
       return true;
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save. $e')));
-      }
+      if (mounted) _showInvalid(context, 'Could not save. ${friendlyError(e)}');
       return false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Doctor contact info', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _phoneController,
-              decoration: const InputDecoration(labelText: 'Contact phone'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _emailController,
-              decoration: const InputDecoration(labelText: 'Contact email'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _feeController,
-              decoration: const InputDecoration(labelText: 'Consultation fee'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _availabilityController,
-              decoration: const InputDecoration(labelText: 'Availability (e.g. Mon-Fri, 10am-4pm)'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _notesController,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Notes (optional)'),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: AnimatedConfirmButton(
-                label: 'Save',
-                successLabel: 'Saved',
-                onPressed: _save,
-                onSuccessComplete: () {
-                  if (mounted) Navigator.of(context).pop();
-                },
-              ),
-            ),
-          ],
+    return SheetFrame(
+      title: 'Doctor contact info',
+      children: [
+        TextField(
+          controller: _phoneController,
+          decoration: const InputDecoration(labelText: 'Contact phone'),
         ),
-      ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _emailController,
+          decoration: const InputDecoration(labelText: 'Contact email'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _feeController,
+          decoration: const InputDecoration(labelText: 'Consultation fee'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _availabilityController,
+          decoration:
+              const InputDecoration(labelText: 'Availability, for example Mon to Fri, 10am to 4pm'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _notesController,
+          maxLines: 3,
+          decoration: const InputDecoration(labelText: 'Notes (optional)'),
+        ),
+        const SizedBox(height: 20),
+        SizedBox(
+          width: double.infinity,
+          child: AnimatedConfirmButton(
+            label: 'Save',
+            successLabel: 'Saved',
+            onPressed: _save,
+            onSuccessComplete: () {
+              if (mounted) Navigator.of(context).pop();
+            },
+          ),
+        ),
+      ],
     );
   }
 }

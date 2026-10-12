@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/providers/service_providers.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/design_system.dart';
 import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
@@ -15,6 +16,7 @@ import '../../models/content.dart';
 import '../../services/content_service.dart';
 import 'learn_providers.dart';
 import 'learn_topics_tab.dart';
+import 'learn_widgets.dart';
 
 /// Health Knowledge Library + Blogs + Online Seminars — BLUEPRINT.md §5.1's 20+ topic list.
 /// Redesigned search-first: a 22-item always-visible chip scroller forces users to scan
@@ -84,30 +86,43 @@ class _LearnScreenState extends ConsumerState<LearnScreen> with SingleTickerProv
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Learn'),
-        bottom: TabBar(
-          controller: _tabController,
-          isScrollable: true,
-          tabs: const [
-            Tab(text: 'Topics'),
-            Tab(text: 'Blogs'),
-            Tab(text: 'Articles'),
-            Tab(text: 'Seminars'),
-            Tab(text: 'Past recordings'),
-          ],
-        ),
-      ),
-      body: ResponsiveContent(
-        child: TabBarView(
-          controller: _tabController,
-          children: [
-            const LearnTopicsTab(),
-            const _BlogsTab(),
-            _buildArticlesTab(),
-            _buildSeminarsTab(),
-            _buildPastSeminarsTab(),
-          ],
+      body: SafeArea(
+        bottom: false,
+        child: ResponsiveContent(
+          maxWidth: kReadingWidth + 40,
+          child: Column(
+            children: [
+              const PageHeader(
+                title: 'Learn',
+                subtitle: 'Plain explanations of common conditions, written to be read.',
+              ),
+              TabBar(
+                controller: _tabController,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                tabs: const [
+                  Tab(text: 'Topics'),
+                  Tab(text: 'Blogs'),
+                  Tab(text: 'Articles'),
+                  Tab(text: 'Seminars'),
+                  Tab(text: 'Recordings'),
+                ],
+              ),
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    const LearnTopicsTab(),
+                    const _BlogsTab(),
+                    _buildArticlesTab(),
+                    _buildSeminarsTab(),
+                    _buildPastSeminarsTab(),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -119,16 +134,20 @@ class _LearnScreenState extends ConsumerState<LearnScreen> with SingleTickerProv
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
           child: TextField(
             controller: _searchController,
-            onChanged: _onSearchChanged,
+            onChanged: (v) {
+              setState(() {});
+              _onSearchChanged(v);
+            },
             decoration: InputDecoration(
-              hintText: 'Search articles, symptoms, conditions…',
+              hintText: 'Search articles, symptoms, conditions',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _searchController.text.isEmpty
                   ? null
                   : IconButton(
+                      tooltip: 'Clear search',
                       icon: const Icon(Icons.clear),
                       onPressed: () {
                         _searchController.clear();
@@ -140,10 +159,10 @@ class _LearnScreenState extends ConsumerState<LearnScreen> with SingleTickerProv
         ),
         if (!isSearching)
           SizedBox(
-            height: 44,
+            height: 48,
             child: ListView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
                 _CategoryChip(
                   label: 'All',
@@ -152,20 +171,15 @@ class _LearnScreenState extends ConsumerState<LearnScreen> with SingleTickerProv
                 ),
                 ...quickCategories.map(
                   (c) => _CategoryChip(
-                    label: c.replaceAll('_', ' '),
+                    label: categoryLabel(c),
                     selected: _selectedCategory == c,
                     onTap: () => setState(() => _selectedCategory = c),
                   ),
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.tune, size: 16),
-                  label: const Text('All categories'),
-                  onPressed: _openAllTopics,
-                ),
+                TextButton(onPressed: _openAllTopics, child: const Text('More categories')),
               ],
             ),
           ),
-        if (!isSearching) const SizedBox(height: 8),
         Expanded(
           child: _PaginatedArticlesList(
             key: ValueKey('${_selectedCategory ?? 'all'}|$_searchQuery'),
@@ -187,16 +201,17 @@ class _LearnScreenState extends ConsumerState<LearnScreen> with SingleTickerProv
         error: null,
         isLoading: false,
         emptyTitle: 'No upcoming seminars',
+        emptySubtitle: 'When a seminar is scheduled, it will be listed here with a way to register.',
         itemBuilder: (context, seminar, index) => AnimatedListEntry(
           index: index,
           child: _SeminarTile(seminar: seminar, isRegistered: registeredIds.contains(seminar.id)),
         ),
       ),
       loading: () => const Padding(
-        padding: EdgeInsets.all(16),
+        padding: EdgeInsets.all(20),
         child: SkeletonList(count: 3),
       ),
-      error: (e, _) => ErrorState(message: '$e'),
+      error: (e, _) => ErrorState(message: humanizeError(e)),
     );
   }
 
@@ -207,34 +222,36 @@ class _LearnScreenState extends ConsumerState<LearnScreen> with SingleTickerProv
         data: seminars,
         error: null,
         isLoading: false,
-        emptyTitle: 'No past recordings yet',
+        emptyTitle: 'No recordings yet',
+        emptySubtitle: 'Recordings of past seminars will appear here.',
         itemBuilder: (context, seminar, index) => AnimatedListEntry(
           index: index,
-          child: Card(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: ListTile(
-              leading: const Icon(Icons.play_circle_outline),
-              title: Text(seminar.title),
-              subtitle: Text(
-                '${seminar.speakerName} · ${DateFormat('d MMM yyyy').format(seminar.scheduledAt)}',
+          child: _SeminarRow(
+            seminar: seminar,
+            meta: [seminar.speakerName, DateFormat('d MMM yyyy').format(seminar.scheduledAt)],
+            actions: [
+              OutlinedButton(
+                onPressed: () async {
+                  final uri = Uri.tryParse(seminar.recordingUrl ?? '');
+                  final opened =
+                      uri != null && await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  if (!opened && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Could not open the recording.')),
+                    );
+                  }
+                },
+                child: const Text('Watch recording'),
               ),
-              onTap: () async {
-                final uri = Uri.parse(seminar.recordingUrl!);
-                final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-                if (!opened && context.mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('Could not open the recording')));
-                }
-              },
-            ),
+            ],
           ),
         ),
       ),
       loading: () => const Padding(
-        padding: EdgeInsets.all(16),
+        padding: EdgeInsets.all(20),
         child: SkeletonList(count: 3),
       ),
-      error: (e, _) => ErrorState(message: '$e'),
+      error: (e, _) => ErrorState(message: humanizeError(e)),
     );
   }
 }
@@ -248,11 +265,13 @@ class _PaginatedArticlesList extends ConsumerStatefulWidget {
   final String? category;
   final String? searchQuery;
   final String contentType;
+  final Widget? header;
   const _PaginatedArticlesList({
     super.key,
     this.category,
     this.searchQuery,
     this.contentType = 'article',
+    this.header,
   });
 
   @override
@@ -324,46 +343,56 @@ class _PaginatedArticlesListState extends ConsumerState<_PaginatedArticlesList> 
     }
   }
 
+  Widget _withHeader(Widget state) {
+    if (widget.header == null) return state;
+    return Column(children: [widget.header!, Expanded(child: state)]);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_isLoadingInitial) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 16),
-        child: SkeletonList(count: 4),
+      return _withHeader(
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          child: SkeletonList(count: 4),
+        ),
       );
     }
     if (_error != null && _articles.isEmpty) {
-      return ErrorState(message: '$_error', onRetry: _loadPage);
+      return _withHeader(ErrorState(message: humanizeError(_error), onRetry: _loadPage));
     }
     if (_articles.isEmpty) {
-      return EmptyState(
-        icon: widget.searchQuery != null ? Icons.search_off : Icons.menu_book_outlined,
-        title: widget.searchQuery != null
-            ? 'No articles match "${widget.searchQuery}"'
-            : 'No articles in this category yet',
+      return _withHeader(
+        EmptyState(
+          title: widget.searchQuery != null
+              ? 'No articles match "${widget.searchQuery}"'
+              : 'No articles in this category yet',
+          subtitle: widget.searchQuery != null ? 'Try a different word or a shorter search.' : null,
+        ),
       );
     }
+    final headerCount = widget.header == null ? 0 : 1;
     return ListView.builder(
       controller: _scrollController,
-      itemCount: _articles.length + (_hasMore ? 1 : 0),
+      padding: const EdgeInsets.only(bottom: 32),
+      itemCount: headerCount + _articles.length + (_hasMore ? 1 : 0),
       itemBuilder: (context, index) {
-        if (index >= _articles.length) {
+        if (headerCount == 1 && index == 0) return widget.header!;
+        final i = index - headerCount;
+        if (i >= _articles.length) {
           return const Padding(
             padding: EdgeInsets.all(16),
             child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
           );
         }
-        final article = _articles[index];
+        final article = _articles[i];
         return AnimatedListEntry(
-          index: index,
-          child: Card(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: ListTile(
-              title: Text(article.title),
-              subtitle: article.summary != null
-                  ? Text(article.summary!, maxLines: 2, overflow: TextOverflow.ellipsis)
-                  : null,
-              trailing: const Icon(Icons.chevron_right),
+          index: i,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: IndexRow(
+              title: article.title,
+              summary: article.summary,
               onTap: () => context.push('/learn/article/${article.slug}'),
             ),
           ),
@@ -381,92 +410,27 @@ class _BlogsTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final featuredAsync = ref.watch(featuredBlogsProvider);
-
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: featuredAsync.when(
-            data: (featured) {
-              if (featured.isEmpty) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 16),
-                      child: Text('Featured'),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: 140,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: featured.length,
-                        itemBuilder: (context, index) {
-                          final blog = featured[index];
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 12),
-                            child: SizedBox(
-                              width: 220,
-                              child: Card(
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(16),
-                                  onTap: () => context.push('/learn/article/${blog.slug}'),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Icon(Icons.star, size: 16, color: Colors.amber[700]),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              'Featured',
-                                              style: Theme.of(context).textTheme.labelSmall,
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          blog.title,
-                                          style: Theme.of(context).textTheme.titleSmall,
-                                          maxLines: 3,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                ),
-              );
-            },
-            loading: () => const SizedBox.shrink(),
-            error: (e, _) => const SizedBox.shrink(),
-          ),
-        ),
-        const SliverToBoxAdapter(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Text('Latest'),
-          ),
-        ),
-        const SliverFillRemaining(
-          child: _PaginatedArticlesList(contentType: 'blog'),
-        ),
-      ],
+    final featured = ref.watch(featuredBlogsProvider).valueOrNull ?? const <HealthArticle>[];
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (featured.isNotEmpty) ...[
+            const SectionHeader(title: 'Featured'),
+            for (final blog in featured)
+              IndexRow(
+                title: blog.title,
+                summary: blog.summary,
+                onTap: () => context.push('/learn/article/${blog.slug}'),
+              ),
+            const SizedBox(height: 20),
+          ],
+          const SectionHeader(title: 'Latest'),
+        ],
+      ),
     );
+    return _PaginatedArticlesList(contentType: 'blog', header: header);
   }
 }
 
@@ -481,31 +445,27 @@ class _AllTopicsSheet extends StatelessWidget {
       initialChildSize: 0.7,
       expand: false,
       builder: (context, scrollController) => Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('All categories', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 16),
             Expanded(
-              child: GridView.builder(
+              child: SingleChildScrollView(
                 controller: scrollController,
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 160,
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  childAspectRatio: 2.4,
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final c in categories)
+                      ChoiceChip(
+                        label: Text(categoryLabel(c)),
+                        selected: c == selected,
+                        onSelected: (_) => Navigator.of(context).pop(c == selected ? null : c),
+                      ),
+                  ],
                 ),
-                itemCount: categories.length,
-                itemBuilder: (context, index) {
-                  final c = categories[index];
-                  final isSelected = c == selected;
-                  return ChoiceChip(
-                    label: Text(c.replaceAll('_', ' ')),
-                    selected: isSelected,
-                    onSelected: (_) => Navigator.of(context).pop(isSelected ? null : c),
-                  );
-                },
               ),
             ),
           ],
@@ -520,7 +480,7 @@ Future<bool> _confirmCancelRegistration(BuildContext context, String seminarTitl
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('Cancel registration?'),
-      content: Text('You\'ll lose your spot for "$seminarTitle".'),
+      content: Text('You will lose your place in "$seminarTitle".'),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Keep it')),
         FilledButton(
@@ -531,6 +491,46 @@ Future<bool> _confirmCancelRegistration(BuildContext context, String seminarTitl
     ),
   );
   return confirmed ?? false;
+}
+
+/// A seminar as a row of the index: typographic date block, title and details, then actions.
+class _SeminarRow extends StatelessWidget {
+  final Seminar seminar;
+  final List<String> meta;
+  final List<Widget> actions;
+  const _SeminarRow({required this.seminar, required this.meta, required this.actions});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final p = Palette.of(context);
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.hairline))),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DateBlock(date: seminar.scheduledAt),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(seminar.title, style: theme.textTheme.titleLarge),
+                const SizedBox(height: 4),
+                Text(meta.join('  ·  '), style: theme.textTheme.bodySmall),
+                if (actions.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _SeminarTile extends ConsumerWidget {
@@ -545,62 +545,50 @@ class _SeminarTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final service = ref.read(contentServiceProvider);
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Column(
-        children: [
-          ListTile(
-            leading: Icon(seminar.isOnline ? Icons.videocam_outlined : Icons.location_on_outlined),
-            title: Text(seminar.title),
-            subtitle: Text(
-              [
-                seminar.speakerName,
-                DateFormat('EEE, d MMM · h:mm a').format(seminar.scheduledAt),
-                seminar.isOnline ? 'Online' : (seminar.venue ?? 'Offline'),
-              ].join(' · '),
+    return _SeminarRow(
+      seminar: seminar,
+      meta: [
+        seminar.speakerName,
+        DateFormat('EEE h:mm a').format(seminar.scheduledAt),
+        seminar.isOnline ? 'Online' : (seminar.venue ?? 'In person'),
+      ],
+      actions: [
+        if (!isRegistered)
+          FilledButton(
+            onPressed: () async {
+              try {
+                await service.registerForSeminar(
+                  seminar.id,
+                  registrationLimit: seminar.registrationLimit,
+                );
+                if (context.mounted) _toast(context, 'You are registered.');
+              } catch (e) {
+                if (context.mounted) _toast(context, 'Could not register. ${humanizeError(e)}');
+              }
+            },
+            child: const Text('Register'),
+          )
+        else ...[
+          if (seminar.isOnline)
+            FilledButton(
+              onPressed: () => _join(context, service),
+              child: const Text('Join seminar'),
             ),
-            trailing: isRegistered
-                ? OutlinedButton(
-                    onPressed: () async {
-                      if (!await _confirmCancelRegistration(context, seminar.title)) return;
-                      try {
-                        await service.cancelRegistration(seminar.id);
-                        if (context.mounted) _toast(context, 'Registration cancelled');
-                      } catch (e) {
-                        if (context.mounted) _toast(context, 'Could not cancel. $e');
-                      }
-                    },
-                    child: const Text('Registered'),
-                  )
-                : FilledButton(
-                    onPressed: () async {
-                      try {
-                        await service.registerForSeminar(
-                          seminar.id,
-                          registrationLimit: seminar.registrationLimit,
-                        );
-                        if (context.mounted) _toast(context, 'You are registered');
-                      } catch (e) {
-                        if (context.mounted) _toast(context, 'Could not register. $e');
-                      }
-                    },
-                    child: const Text('Register'),
-                  ),
+          const StatusChip(label: 'Registered', tone: StatusTone.success),
+          TextButton(
+            onPressed: () async {
+              if (!await _confirmCancelRegistration(context, seminar.title)) return;
+              try {
+                await service.cancelRegistration(seminar.id);
+                if (context.mounted) _toast(context, 'Registration cancelled.');
+              } catch (e) {
+                if (context.mounted) _toast(context, 'Could not cancel. ${humanizeError(e)}');
+              }
+            },
+            child: const Text('Cancel registration'),
           ),
-          if (isRegistered && seminar.isOnline)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  icon: const Icon(Icons.video_call_outlined),
-                  label: const Text('Join seminar'),
-                  onPressed: () => _join(context, service),
-                ),
-              ),
-            ),
         ],
-      ),
+      ],
     );
   }
 
@@ -610,7 +598,7 @@ class _SeminarTile extends ConsumerWidget {
       if (!context.mounted) return;
       final url = details?.joinUrl;
       if (url == null || url.isEmpty) {
-        _toast(context, 'The joining link has not been shared yet. Please check back closer to the start time.');
+        _toast(context, 'The joining link has not been shared yet. Check back closer to the start time.');
         return;
       }
       final password = details?.meetingPassword;
@@ -622,7 +610,7 @@ class _SeminarTile extends ConsumerWidget {
       final opened = uri != null && await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!opened && context.mounted) _toast(context, 'Could not open the joining link.');
     } catch (e) {
-      if (context.mounted) _toast(context, 'Could not load joining details. $e');
+      if (context.mounted) _toast(context, 'Could not load joining details. ${humanizeError(e)}');
     }
   }
 }
@@ -637,7 +625,14 @@ class _CategoryChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(label: Text(label), selected: selected, onSelected: (_) => onTap()),
+      child: ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: selected ? Palette.of(context).onPine : Palette.of(context).ink,
+            ),
+        onSelected: (_) => onTap(),
+      ),
     );
   }
 }

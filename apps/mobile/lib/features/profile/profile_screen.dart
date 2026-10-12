@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/providers/service_providers.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/design_system.dart';
 import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
@@ -40,136 +41,102 @@ class ProfileScreen extends ConsumerWidget {
     final dependentsAsync = ref.watch(dependentsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile')),
-      body: profileAsync.when(
-        data: (profile) => ResponsiveContent(
-          maxWidth: 600,
-          child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Card(
-              child: ListTile(
-                contentPadding: const EdgeInsets.all(12),
-                leading: CircleAvatar(
-                  radius: 24,
-                  backgroundImage:
-                      profile.avatarUrl != null ? NetworkImage(profile.avatarUrl!) : null,
-                  child: profile.avatarUrl == null
-                      ? Text(
-                          (profile.fullName?.isNotEmpty ?? false)
-                              ? profile.fullName![0].toUpperCase()
-                              : '?',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        )
-                      : null,
-                ),
-                title: Text(
-                  profile.fullName ?? 'Add your name',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                subtitle: Text(profile.phone ?? profile.email ?? ''),
-                trailing: const Icon(Icons.edit_outlined),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => EditProfileScreen(profile: profile)),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.family_restroom_outlined),
-                    title: const Text('Family & dependents'),
-                    subtitle: dependentsAsync.when(
-                      data: (deps) => Text('${deps.length} linked'),
-                      loading: () => const Text('Loading…'),
-                      error: (e, _) => const Text('—'),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const DependentsScreen()),
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.privacy_tip_outlined),
-                    title: const Text('Privacy & consent'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const ConsentSettingsScreen()),
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.description_outlined),
-                    title: const Text('Privacy policy'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.language_outlined),
-                    title: const Text('Language'),
-                    subtitle: Text(_supportedLocales[profile.locale] ?? profile.locale),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _showLanguagePicker(context, ref, profile),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.download_outlined),
-                    title: const Text('Download my data'),
-                    subtitle: const Text('A copy of everything we hold about you'),
-                    onTap: () => _downloadMyData(context, ref),
-                  ),
-                  if (profile.role == AppRole.patient) ...[
-                    const Divider(height: 1),
-                    ListTile(
-                      leading: Icon(
-                        Icons.delete_forever_outlined,
-                        color: Theme.of(context).colorScheme.error,
+      body: SafeArea(
+        bottom: false,
+        child: profileAsync.when(
+          data: (profile) => ResponsiveContent(
+            maxWidth: 640,
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 40),
+              children: [
+                const PageHeader(title: 'Profile'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _IdentityBlock(
+                        profile: profile,
+                        onEdit: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => EditProfileScreen(profile: profile)),
+                        ),
                       ),
-                      title: Text(
-                        'Delete my account',
-                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      const SizedBox(height: 28),
+                      const SectionHeader(title: 'Account'),
+                      RuledList(
+                        children: [
+                          RuledRow(
+                            title: 'Family and dependents',
+                            subtitle: dependentsAsync.when(
+                              data: (deps) => deps.isEmpty ? 'None linked' : '${deps.length} linked',
+                              loading: () => 'Loading',
+                              error: (e, _) => 'Could not load',
+                            ),
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const DependentsScreen()),
+                            ),
+                          ),
+                          RuledRow(
+                            title: 'Language',
+                            subtitle: _supportedLocales[profile.locale] ?? profile.locale,
+                            onTap: () => _showLanguagePicker(context, ref, profile),
+                          ),
+                        ],
                       ),
-                      subtitle: const Text('Permanently erase your account and health data'),
-                      onTap: () => _deleteAccount(context, ref),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: ListTile(
-                leading: Icon(Icons.logout, color: Theme.of(context).colorScheme.error),
-                title: Text(
-                  'Sign out',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      const SizedBox(height: 24),
+                      const SectionHeader(title: 'Privacy and data'),
+                      RuledList(
+                        children: [
+                          RuledRow(
+                            title: 'Privacy and consent',
+                            subtitle: 'Choose what you share and how we contact you',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const ConsentSettingsScreen()),
+                            ),
+                          ),
+                          RuledRow(
+                            title: 'Privacy policy',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
+                            ),
+                          ),
+                          RuledRow(
+                            title: 'Download my data',
+                            subtitle: 'A copy of everything we hold about you',
+                            onTap: () => _downloadMyData(context, ref),
+                          ),
+                          if (profile.role == AppRole.patient)
+                            RuledRow(
+                              title: 'Delete my account',
+                              subtitle: 'Permanently erase your account and health data',
+                              destructive: true,
+                              onTap: () => _deleteAccount(context, ref),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: () async {
+                            await ref.read(authServiceProvider).signOut();
+                            if (context.mounted) context.go('/auth/phone');
+                          },
+                          child: const Text('Sign out'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                onTap: () async {
-                  await ref.read(authServiceProvider).signOut();
-                  if (context.mounted) context.go('/auth/phone');
-                },
-              ),
+              ],
             ),
-          ],
           ),
+          loading: () => const Padding(
+            padding: EdgeInsets.all(20),
+            child: SkeletonList(count: 3),
+          ),
+          error: (e, _) => ErrorState(message: humanizeError(e)),
         ),
-        loading: () => const Padding(
-          padding: EdgeInsets.all(16),
-          child: SkeletonList(count: 3),
-        ),
-        error: (e, _) => ErrorState(message: '$e'),
       ),
     );
   }
@@ -179,7 +146,7 @@ class ProfileScreen extends ConsumerWidget {
   }
 
   Future<void> _downloadMyData(BuildContext context, WidgetRef ref) async {
-    _toast(context, 'Preparing your data…');
+    _toast(context, 'Preparing your data.');
     try {
       final data = await ref.read(profileServiceProvider).exportMyData();
       final bytes = utf8.encode(const JsonEncoder.withIndent('  ').convert(data));
@@ -191,7 +158,7 @@ class ProfileScreen extends ConsumerWidget {
         ),
       );
     } catch (e) {
-      if (context.mounted) _toast(context, 'Could not export your data. $e');
+      if (context.mounted) _toast(context, 'Could not export your data. ${humanizeError(e)}');
     }
   }
 
@@ -204,7 +171,7 @@ class ProfileScreen extends ConsumerWidget {
     try {
       await ref.read(profileServiceProvider).deleteMyAccount();
     } catch (e) {
-      if (context.mounted) _toast(context, 'Could not delete your account. $e');
+      if (context.mounted) _toast(context, 'Could not delete your account. ${humanizeError(e)}');
       return;
     }
     try {
@@ -221,24 +188,35 @@ class ProfileScreen extends ConsumerWidget {
   Future<void> _showLanguagePicker(BuildContext context, WidgetRef ref, Profile profile) async {
     final picked = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text('Preferred language', style: Theme.of(context).textTheme.titleLarge),
-            ),
-            for (final entry in _supportedLocales.entries)
-              ListTile(
-                title: Text(entry.value),
-                trailing: entry.key == profile.locale
-                    ? Icon(Icons.check, color: Theme.of(context).colorScheme.primary)
-                    : null,
-                onTap: () => Navigator.of(context).pop(entry.key),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Preferred language', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 4),
+              Text(
+                'Your choice is saved. The app itself is still in English.',
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            const SizedBox(height: 8),
-          ],
+              const SizedBox(height: 16),
+              RuledList(
+                children: [
+                  for (final entry in _supportedLocales.entries)
+                    RuledRow(
+                      title: entry.value,
+                      trailing: entry.key == profile.locale
+                          ? Icon(Icons.check, size: 20, color: Palette.of(context).pine)
+                          : const SizedBox(width: 20),
+                      onTap: () => Navigator.of(context).pop(entry.key),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -260,8 +238,47 @@ class ProfileScreen extends ConsumerWidget {
       ref.invalidate(ownProfileProvider);
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save. $e')));
+      _toast(context, 'Could not save your language. ${humanizeError(e)}');
     }
+  }
+}
+
+class _IdentityBlock extends StatelessWidget {
+  final Profile profile;
+  final VoidCallback onEdit;
+  const _IdentityBlock({required this.profile, required this.onEdit});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final p = Palette.of(context);
+    final name = profile.fullName;
+    final hasName = name != null && name.isNotEmpty;
+    final contact = profile.phone ?? profile.email ?? '';
+    return Row(
+      children: [
+        CircleAvatar(
+          radius: 28,
+          backgroundColor: p.sunken,
+          foregroundColor: p.ink,
+          backgroundImage: profile.avatarUrl != null ? NetworkImage(profile.avatarUrl!) : null,
+          child: profile.avatarUrl == null
+              ? Text(hasName ? name[0].toUpperCase() : '?', style: theme.textTheme.titleLarge)
+              : null,
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(hasName ? name : 'Add your name', style: theme.textTheme.titleLarge),
+              if (contact.isNotEmpty) Text(contact, style: theme.textTheme.bodySmall),
+            ],
+          ),
+        ),
+        TextButton(onPressed: onEdit, child: const Text('Edit')),
+      ],
+    );
   }
 }
 
@@ -284,6 +301,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     final matches = _controller.text.trim().toUpperCase() == 'DELETE';
     return AlertDialog(
       title: const Text('Delete your account?'),
@@ -293,7 +311,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
         children: [
           const Text(
             'This permanently erases your profile, vitals, reminders, appointments, lab results '
-            'and consent history. It cannot be undone. Consider downloading your data first.',
+            'and consent history. It cannot be undone. Download your data first if you want a copy.',
           ),
           const SizedBox(height: 16),
           TextField(
@@ -307,6 +325,12 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
         FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: p.brick,
+            foregroundColor: p.onPine,
+            disabledBackgroundColor: p.hairline,
+            disabledForegroundColor: p.inkMuted,
+          ),
           onPressed: matches ? () => Navigator.of(context).pop(true) : null,
           child: const Text('Delete everything'),
         ),

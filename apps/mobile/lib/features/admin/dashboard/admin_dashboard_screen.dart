@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/design_system.dart';
 import '../../../core/widgets/responsive.dart';
 import '../../../core/widgets/state_widgets.dart';
 import '../../profile/profile_providers.dart';
+import '../shared/admin_widgets.dart';
 import 'audit_log_screen.dart';
 import 'dashboard_providers.dart';
 import 'dashboard_service.dart';
@@ -46,7 +49,7 @@ List<AttentionItem> buildAttentionItems(DashboardCounts counts) {
   if (labs > 0) {
     items.add(
       AttentionItem(
-        '$labs open lab ${labs == 1 ? 'order' : 'orders'} not yet reported',
+        '$labs open lab ${labs == 1 ? 'order has' : 'orders have'} no report yet',
         '/admin/labs',
       ),
     );
@@ -72,10 +75,14 @@ class AdminDashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(ownProfileProvider);
     final counts = ref.watch(dashboardCountsProvider);
-    final theme = Theme.of(context);
     final columns = responsiveGridColumns(context, compact: 2, medium: 3, expanded: 4);
+    final wide = !isCompact(context) && MediaQuery.sizeOf(context).width >= 1000;
 
     final name = profile.valueOrNull?.fullName ?? profile.valueOrNull?.email;
+    final today = DateFormat('EEEE d MMMM').format(DateTime.now());
+
+    final attention = counts.hasValue ? _AttentionSection(counts: counts.value!) : null;
+    const activity = _RecentActivity();
 
     return ResponsiveContent(
       maxWidth: 1100,
@@ -84,43 +91,49 @@ class AdminDashboardScreen extends ConsumerWidget {
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
+            SliverToBoxAdapter(
+              child: PageHeader(
+                overline: 'Staff',
+                title: 'Overview',
+                subtitle: name == null ? today : '$today. Signed in as $name.',
+              ),
+            ),
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
               sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name == null ? 'Welcome' : 'Welcome, $name',
-                      style: theme.textTheme.headlineSmall,
+                child: counts.when(
+                  loading: () => _StatGrid(columns: columns, cells: _cells(null, loading: true)),
+                  error: (e, _) => SizedBox(
+                    height: 220,
+                    child: ErrorState(
+                      message: humanizeError(e),
+                      onRetry: () => ref.invalidate(dashboardCountsProvider),
                     ),
-                    const SizedBox(height: 4),
-                    Text('Platform overview', style: theme.textTheme.bodyMedium),
-                  ],
+                  ),
+                  data: (data) => _StatGrid(columns: columns, cells: _cells(data)),
                 ),
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.all(16),
-              sliver: counts.when(
-                loading: () => _cardGrid(columns, _cards(null, loading: true)),
-                error: (e, _) => SliverToBoxAdapter(
-                  child: ErrorState(
-                    message: 'Could not load dashboard. $e',
-                    onRetry: () => ref.invalidate(dashboardCountsProvider),
-                  ),
-                ),
-                data: (data) => _cardGrid(columns, _cards(data)),
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
+              sliver: SliverToBoxAdapter(
+                child: wide
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: attention ?? const SizedBox.shrink()),
+                          const SizedBox(width: 32),
+                          const Expanded(child: activity),
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (attention != null) ...[attention, const SizedBox(height: 28)],
+                          activity,
+                        ],
+                      ),
               ),
-            ),
-            if (counts.hasValue)
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                sliver: SliverToBoxAdapter(child: _AttentionSection(counts: counts.value!)),
-              ),
-            const SliverPadding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 32),
-              sliver: SliverToBoxAdapter(child: _RecentActivity()),
             ),
           ],
         ),
@@ -128,36 +141,21 @@ class AdminDashboardScreen extends ConsumerWidget {
     );
   }
 
-  SliverGrid _cardGrid(int columns, List<Widget> children) {
-    return SliverGrid(
-      delegate: SliverChildListDelegate(children),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: columns,
-        mainAxisSpacing: 12,
-        crossAxisSpacing: 12,
-        mainAxisExtent: 148,
-      ),
-    );
-  }
-
-  List<Widget> _cards(DashboardCounts? c, {bool loading = false}) {
-    CountResult? r(String key) => c?[key];
+  List<Widget> _cells(DashboardCounts? c, {bool loading = false}) {
     _Stat stat(String label, String key, {bool highlight = false}) =>
-        _Stat(label, r(key), highlight: highlight);
+        _Stat(label, c?[key], highlight: highlight);
     return [
-      _StatCard(
+      _StatCell(
         title: 'Patients',
-        icon: Icons.groups_outlined,
         route: '/admin/people',
         loading: loading,
         stats: [
-          stat('total', DashboardKeys.patientsTotal),
+          stat('in total', DashboardKeys.patientsTotal),
           stat('joined in 7 days', DashboardKeys.patientsNew7d),
         ],
       ),
-      _StatCard(
+      _StatCell(
         title: 'Providers',
-        icon: Icons.medical_services_outlined,
         route: '/admin/people',
         loading: loading,
         stats: [
@@ -165,33 +163,29 @@ class AdminDashboardScreen extends ConsumerWidget {
           stat('pending verification', DashboardKeys.providersPending, highlight: true),
         ],
       ),
-      _StatCard(
+      _StatCell(
         title: 'Appointments',
-        icon: Icons.event_available_outlined,
         route: '/admin/care',
         loading: loading,
         stats: [
           stat('awaiting confirmation', DashboardKeys.apptRequested, highlight: true),
-          stat('upcoming (7 days)', DashboardKeys.apptUpcoming7d),
+          stat('in the next 7 days', DashboardKeys.apptUpcoming7d),
         ],
       ),
-      _StatCard(
+      _StatCell(
         title: 'Check-ins',
-        icon: Icons.phone_in_talk_outlined,
         route: '/admin/care',
         loading: loading,
         stats: [stat('scheduled', DashboardKeys.checkInsScheduled)],
       ),
-      _StatCard(
+      _StatCell(
         title: 'Lab orders',
-        icon: Icons.science_outlined,
         route: '/admin/labs',
         loading: loading,
         stats: [stat('open', DashboardKeys.labOrdersOpen)],
       ),
-      _StatCard(
-        title: 'Articles & blogs',
-        icon: Icons.article_outlined,
+      _StatCell(
+        title: 'Articles and blogs',
         route: '/admin/blogs',
         loading: loading,
         stats: [
@@ -199,9 +193,8 @@ class AdminDashboardScreen extends ConsumerWidget {
           stat('blogs published', DashboardKeys.blogsPublished),
         ],
       ),
-      _StatCard(
+      _StatCell(
         title: 'Seminars',
-        icon: Icons.co_present_outlined,
         route: '/admin/seminars',
         loading: loading,
         stats: [stat('upcoming', DashboardKeys.seminarsUpcoming)],
@@ -217,16 +210,51 @@ class _Stat {
   const _Stat(this.label, this.result, {this.highlight = false});
 }
 
-class _StatCard extends StatelessWidget {
+/// The count cells as one ruled grid: a single hairline block, cells divided by rules.
+class _StatGrid extends StatelessWidget {
+  final int columns;
+  final List<Widget> cells;
+  const _StatGrid({required this.columns, required this.cells});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final rows = <Widget>[];
+    for (var start = 0; start < cells.length; start += columns) {
+      final slice = cells.sublist(start, (start + columns).clamp(0, cells.length));
+      final children = <Widget>[];
+      for (var i = 0; i < columns; i++) {
+        if (i > 0) children.add(VerticalDivider(width: 1, color: p.hairline));
+        children.add(Expanded(child: i < slice.length ? slice[i] : const SizedBox.shrink()));
+      }
+      if (rows.isNotEmpty) rows.add(Divider(height: 1, color: p.hairline));
+      rows.add(IntrinsicHeight(
+          child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+    );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.raised,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.hairline),
+      ),
+      child: ClipRRect(borderRadius: BorderRadius.circular(11), child: Column(children: rows)),
+    );
+  }
+}
+
+class _StatCell extends StatelessWidget {
   final String title;
-  final IconData icon;
   final String route;
   final bool loading;
   final List<_Stat> stats;
 
-  const _StatCard({
+  const _StatCell({
     required this.title,
-    required this.icon,
     required this.route,
     required this.stats,
     this.loading = false,
@@ -234,54 +262,42 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final attention = stats.any((s) => s.highlight && (s.result?.value ?? 0) > 0);
+    final p = Palette.of(context);
     return Semantics(
       button: true,
-      label: '$title, open section',
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        shape: attention
-            ? RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: scheme.error, width: 1.5),
-              )
-            : null,
+      label: 'Open $title',
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
         child: InkWell(
           onTap: () => context.go(route),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(icon, size: 20, color: scheme.primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: theme.textTheme.titleSmall,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Icon(Icons.chevron_right, size: 18, color: scheme.outline),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                if (loading)
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 132),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 12, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      SkeletonLine(width: 60, height: 22),
-                      SizedBox(height: 10),
-                      SkeletonLine(width: 100, height: 12),
+                      Expanded(child: Overline(title)),
+                      Icon(Icons.arrow_forward, size: 14, color: p.hairline),
                     ],
-                  )
-                else
-                  for (final s in stats) _StatLine(stat: s),
-              ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (loading)
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SkeletonLine(width: 56, height: 26),
+                        SizedBox(height: 8),
+                        SkeletonLine(width: 96, height: 12),
+                      ],
+                    )
+                  else
+                    for (final s in stats) _StatLine(stat: s),
+                ],
+              ),
             ),
           ),
         ),
@@ -297,43 +313,31 @@ class _StatLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final p = Palette.of(context);
     final result = stat.result;
     if (result == null || result.hasError) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Row(
-          children: [
-            Icon(Icons.error_outline, size: 14, color: theme.colorScheme.error),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                '${stat.label}: unavailable',
-                style: theme.textTheme.bodySmall,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text('${stat.label}: not available', style: theme.textTheme.bodySmall),
       );
     }
     final value = result.value!;
     final highlighted = stat.highlight && value > 0;
-    final color = highlighted ? theme.colorScheme.error : null;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         children: [
-          Text(
-            '$value',
-            style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: color),
-          ),
-          const SizedBox(width: 6),
+          Text('$value', style: theme.textTheme.headlineMedium),
+          const SizedBox(width: 8),
+          if (highlighted) ...[
+            const Padding(padding: EdgeInsets.only(right: 6), child: AttentionDot(size: 7)),
+          ],
           Expanded(
             child: Text(
               stat.label,
-              style: theme.textTheme.bodySmall?.copyWith(color: color),
+              style: theme.textTheme.bodySmall?.copyWith(color: highlighted ? p.ink : null),
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -349,38 +353,30 @@ class _AttentionSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final p = Palette.of(context);
     final items = buildAttentionItems(counts);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Needs attention', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
-        if (items.isEmpty)
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.check_circle_outline),
-              title: Text('All caught up'),
-              subtitle: Text('Nothing is waiting on you right now.'),
-            ),
-          )
-        else
-          Card(
-            child: Column(
-              children: [
-                for (final item in items)
-                  ListTile(
-                    leading: Icon(
-                      item.urgent ? Icons.priority_high : Icons.info_outline,
-                      color: item.urgent ? theme.colorScheme.error : null,
-                    ),
-                    title: Text(item.message),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.go(item.route),
-                  ),
-              ],
-            ),
-          ),
+        const SectionHeader(title: 'Needs attention'),
+        RuledList(
+          children: [
+            if (items.isEmpty)
+              const RuledRow(
+                title: 'Nothing is waiting on you',
+                subtitle: 'New requests and submissions will show up here.',
+              )
+            else
+              for (final item in items)
+                RuledRow(
+                  title: item.message,
+                  leading: item.urgent
+                      ? const AttentionDot()
+                      : Icon(Icons.circle_outlined, size: 8, color: p.inkMuted),
+                  onTap: () => context.go(item.route),
+                ),
+          ],
+        ),
       ],
     );
   }
@@ -391,26 +387,17 @@ class _RecentActivity extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final recent = ref.watch(recentAuditProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(child: Text('Recent activity', style: theme.textTheme.titleMedium)),
-            TextButton(
-              onPressed: () => context.go('/admin/audit'),
-              child: const Text('View all'),
-            ),
-          ],
-        ),
+        SectionHeader(title: 'Recent activity', onSeeAll: () => context.go('/admin/audit')),
         recent.when(
           loading: () => const SkeletonList(),
           error: (e, _) => SizedBox(
             height: 160,
             child: ErrorState(
-              message: 'Could not load recent activity. $e',
+              message: humanizeError(e),
               onRetry: () => ref.invalidate(recentAuditProvider),
             ),
           ),
@@ -420,14 +407,81 @@ class _RecentActivity extends ConsumerWidget {
                   child: EmptyState(
                     icon: Icons.history,
                     title: 'No activity yet',
-                    subtitle: 'Sensitive admin actions will be recorded here.',
+                    subtitle: 'Sensitive staff actions will be recorded here.',
                   ),
                 )
               : Column(
-                  children: [for (final r in rows) AuditEntryTile(entry: r, expandable: false)],
+                  children: [
+                    for (var i = 0; i < rows.length; i++)
+                      _TimelineRow(entry: rows[i], first: i == 0, last: i == rows.length - 1),
+                  ],
                 ),
         ),
       ],
     );
   }
+}
+
+/// One compact line of the activity timeline: a rail with a small dot, the action, who did it
+/// and how long ago.
+class _TimelineRow extends StatelessWidget {
+  final AuditEntry entry;
+  final bool first;
+  final bool last;
+  const _TimelineRow({required this.entry, required this.first, required this.last});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final p = Palette.of(context);
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 20,
+            child: CustomPaint(painter: _RailPainter(p.hairline, p.inkMuted, first, last)),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8, top: 6, bottom: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(auditActionLabel(entry.action), style: theme.textTheme.titleSmall),
+                  Text(
+                    '${entry.actorLabel}, ${relativeTime(entry.createdAt)}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RailPainter extends CustomPainter {
+  final Color line;
+  final Color dot;
+  final bool first;
+  final bool last;
+  const _RailPainter(this.line, this.dot, this.first, this.last);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final x = size.width / 2;
+    const dotY = 15.0;
+    final linePaint = Paint()
+      ..color = line
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(x, first ? dotY : 0), Offset(x, last ? dotY : size.height), linePaint);
+    canvas.drawCircle(Offset(x, dotY), 3, Paint()..color = dot);
+  }
+
+  @override
+  bool shouldRepaint(_RailPainter old) =>
+      old.line != line || old.dot != dot || old.first != first || old.last != last;
 }

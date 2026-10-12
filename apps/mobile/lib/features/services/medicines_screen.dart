@@ -1,88 +1,81 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/design_system.dart';
-import '../../core/widgets/responsive.dart';
-import '../../core/widgets/state_widgets.dart';
 import 'services_providers.dart';
+import 'services_widgets.dart';
 
 class MedicinesScreen extends ConsumerWidget {
   const MedicinesScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final medicinesAsync = ref.watch(medicineInfoProvider);
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Medicines')),
-      body: ResponsiveContent(
-        child: medicinesAsync.when(
-          data: (medicines) {
-            if (medicines.isEmpty) {
-              return const EmptyState(
-                icon: Icons.medication_outlined,
-                title: 'No medicine information published yet',
-              );
-            }
-            return ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: medicines.length + 1,
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  // BLUEPRINT.md section 3.6 / Drugs and Magic Remedies Act: drug information must
-                  // never read as a prescription or a cure claim.
-                  return Card(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                    child: const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Text(
-                        'Educational information only - not medical advice, a diagnosis or a '
-                        'prescription. Never start, stop or change a medicine without asking '
-                        'your doctor or pharmacist.',
-                      ),
-                    ),
-                  );
-                }
-                final medicine = medicines[index - 1];
-                return AnimatedListEntry(
-                  index: index - 1,
-                  child: Card(
-                    child: ExpansionTile(
-                      leading: const Icon(Icons.medication_outlined),
-                      title: Text(medicine.name),
-                      subtitle: medicine.category != null ? Text(medicine.category!) : null,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (medicine.description != null) Text(medicine.description!),
-                              if (medicine.recommendations != null) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  'Recommendations',
-                                  style: Theme.of(context).textTheme.labelLarge,
-                                ),
-                                Text(medicine.recommendations!),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            );
-          },
-          loading: () => const Padding(
-            padding: EdgeInsets.all(16),
-            child: SkeletonList(count: 3),
-          ),
-          error: (e, _) => ErrorState(message: '$e'),
+    final theme = Theme.of(context);
+    final p = Palette.of(context);
+    return ServicesPage(
+      title: 'Medicines',
+      // The disclaimer keeps drug information from reading as a prescription or a cure claim.
+      preface: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(
+          color: p.turmericSoft.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(8),
+          border: Border(left: BorderSide(color: p.turmeric, width: 3)),
+        ),
+        child: Text(
+          'For education only. This is not medical advice, a diagnosis or a prescription. '
+          'Do not start, stop or change a medicine without asking your doctor or pharmacist.',
+          style: theme.textTheme.bodyMedium,
         ),
       ),
+      data: ref.watch(medicineInfoProvider),
+      onRetry: () => ref.invalidate(medicineInfoProvider),
+      emptyTitle: 'No medicine information yet',
+      emptySubtitle: 'Information about common medicines will appear here once it is published.',
+      builder: (context, medicines) => [
+        RuledList(
+          children: [
+            for (var i = 0; i < medicines.length; i++)
+              AnimatedListEntry(
+                index: i,
+                child: Theme(
+                  data: theme.copyWith(dividerColor: p.paper.withValues(alpha: 0)),
+                  child: ExpansionTile(
+                    tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    expandedAlignment: Alignment.centerLeft,
+                    title: Text(medicines[i].name, style: theme.textTheme.titleLarge),
+                    subtitle: medicines[i].category != null
+                        ? Text(medicines[i].category!, style: theme.textTheme.bodySmall)
+                        : null,
+                    children: [
+                      if (medicines[i].description != null)
+                        Text(medicines[i].description!, style: theme.textTheme.bodyMedium),
+                      if (medicines[i].recommendations != null) ...[
+                        const SizedBox(height: 12),
+                        const Overline('Recommendations'),
+                        const SizedBox(height: 4),
+                        Text(medicines[i].recommendations!, style: theme.textTheme.bodyMedium),
+                      ],
+                      if (medicines[i].externalLink != null &&
+                          webUri(medicines[i].externalLink!) != null) ...[
+                        const SizedBox(height: 8),
+                        ContactRow(
+                          icon: Icons.open_in_new,
+                          label: 'More information',
+                          value: 'More information',
+                          onTap: () => openExternalLink(context, webUri(medicines[i].externalLink!)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

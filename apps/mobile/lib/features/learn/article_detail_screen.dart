@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/design_system.dart';
+import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
 import 'learn_providers.dart';
+import 'learn_widgets.dart';
 
 /// Every article carries the "educational only, not medical advice" disclaimer inline
 /// (BLUEPRINT.md §3.6 — cheap, non-negotiable, ASCI/DMR Act compliance) rather than relying on
@@ -15,33 +20,47 @@ class ArticleDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final articleAsync = ref.watch(articleBySlugProvider(slug));
+    final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(),
       body: articleAsync.when(
-        data: (article) => ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text(article.title, style: Theme.of(context).textTheme.headlineMedium),
-            const SizedBox(height: 16),
-            MarkdownBody(data: article.bodyMarkdown),
-            const SizedBox(height: 24),
-            Card(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text(
-                  'This content is educational only and is not a substitute for professional '
-                  'medical advice, diagnosis, or treatment. Consult a doctor for guidance '
-                  'specific to you.',
-                  style: TextStyle(fontStyle: FontStyle.italic),
+        data: (article) => SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 48),
+          child: ResponsiveContent(
+            maxWidth: kReadingWidth,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Overline(
+                  [
+                    categoryLabel(article.category),
+                    if (article.publishedAt != null) DateFormat('d MMM yyyy').format(article.publishedAt!),
+                  ].join('  ·  '),
                 ),
-              ),
+                const SizedBox(height: 10),
+                Semantics(header: true, child: Text(article.title, style: theme.textTheme.displaySmall)),
+                if (article.summary != null && article.summary!.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    article.summary!,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: Palette.of(context).inkMuted,
+                      height: 1.6,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                const PulseLine(height: 16),
+                const SizedBox(height: 20),
+                MarkdownBody(data: article.bodyMarkdown, styleSheet: readingStyleSheet(context)),
+                const LearnDisclaimer(),
+              ],
             ),
-          ],
+          ),
         ),
         loading: () => const LoadingState(),
-        error: (e, _) => ErrorState(message: '$e'),
+        error: (e, _) => ErrorState(message: humanizeError(e)),
       ),
     );
   }

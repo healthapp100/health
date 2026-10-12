@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/service_providers.dart';
 import '../../core/widgets/design_system.dart';
+import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
 import '../../models/profile.dart';
 import 'profile_providers.dart';
@@ -20,51 +21,53 @@ class DependentsScreen extends ConsumerWidget {
     final dependentsAsync = ref.watch(dependentsProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Family & dependents')),
+      appBar: AppBar(title: const Text('Family and dependents')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _showAddDependentSheet(context, ref),
-        icon: const Icon(Icons.person_add_alt_outlined),
-        label: const Text('Add dependent'),
+        label: const Text('Add a person'),
       ),
       body: dependentsAsync.when(
         data: (dependents) {
           if (dependents.isEmpty) {
             return ActionableEmptyState(
               icon: Icons.family_restroom_outlined,
-              title: 'No dependents added yet',
+              title: 'No one added yet',
               subtitle: 'Add a family member to manage their care from your account.',
-              actionLabel: 'Add dependent',
+              actionLabel: 'Add a person',
               onAction: () => _showAddDependentSheet(context, ref),
             );
           }
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: dependents.length,
-            itemBuilder: (context, index) {
-              final dep = dependents[index];
-              return AnimatedListEntry(
-                index: index,
-                child: Card(
-                  child: ListTile(
-                    leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                    title: Text(dep.displayName),
-                    subtitle: Text(_relationshipLabel(dep.relationship)),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline),
-                      tooltip: 'Remove',
-                      onPressed: () => _confirmRemove(context, ref, dep),
-                    ),
-                  ),
+          return ResponsiveContent(
+            maxWidth: 640,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 96),
+              children: [
+                RuledList(
+                  children: [
+                    for (var i = 0; i < dependents.length; i++)
+                      AnimatedListEntry(
+                        index: i,
+                        child: RuledRow(
+                          title: dependents[i].displayName,
+                          subtitle: _relationshipLabel(dependents[i].relationship),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline),
+                            tooltip: 'Remove ${dependents[i].displayName}',
+                            onPressed: () => _confirmRemove(context, ref, dependents[i]),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-              );
-            },
+              ],
+            ),
           );
         },
         loading: () => const Padding(
-          padding: EdgeInsets.all(16),
+          padding: EdgeInsets.all(20),
           child: SkeletonList(count: 3),
         ),
-        error: (e, _) => ErrorState(message: '$e'),
+        error: (e, _) => ErrorState(message: humanizeError(e)),
       ),
     );
   }
@@ -91,7 +94,8 @@ class DependentsScreen extends ConsumerWidget {
       ref.invalidate(dependentsProvider);
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not remove. $e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not remove. ${humanizeError(e)}')));
     }
   }
 
@@ -135,7 +139,8 @@ class _AddDependentSheetState extends ConsumerState<_AddDependentSheet> {
       return true;
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not add. $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not add. ${humanizeError(e)}')));
       }
       return false;
     }
@@ -154,7 +159,7 @@ class _AddDependentSheetState extends ConsumerState<_AddDependentSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Add a dependent', style: Theme.of(context).textTheme.titleLarge),
+          Text('Add a family member', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 16),
           TextField(
             controller: _nameController,

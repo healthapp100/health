@@ -10,13 +10,14 @@ import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
 import '../../models/appointment.dart';
 import '../../models/enums.dart';
-import '../../models/meal_plan.dart';
 import '../../models/vital.dart';
 import '../profile/profile_providers.dart';
-import '../track/add_reminder_sheet.dart';
 import '../track/log_vital_sheet.dart';
 import '../track/track_providers.dart';
+import '../../services/medicine_adherence_service.dart';
+import '../emergency/emergency_sheet.dart';
 import 'home_providers.dart';
+import 'todays_medicines.dart';
 
 /// A calm "today" page: the date and a plain greeting, what is next in the care loop, the two
 /// readings people check most, today's medicines and a few ways in. On wide windows the schedule
@@ -44,7 +45,7 @@ class HomeScreen extends ConsumerWidget {
     final wide = windowSizeClassOf(context) == WindowSizeClass.expanded;
 
     final nextUp = _NextUp(appointments: appointments, monitoringCalls: monitoringCalls);
-    const medicines = _TodaysMedicines();
+    const medicines = TodaysMedicines();
     const vitals = _VitalsPair();
     const actions = _QuickActions();
     const gap = SizedBox(height: 32);
@@ -59,6 +60,7 @@ class HomeScreen extends ConsumerWidget {
             ref.invalidate(upcomingMonitoringCallsProvider);
             ref.invalidate(ownVitalsStreamProvider);
             ref.invalidate(ownRemindersStreamProvider);
+            ref.invalidate(doseLogsStreamProvider);
           },
           child: ResponsiveContent(
             maxWidth: wide ? 1100 : 900,
@@ -68,6 +70,7 @@ class HomeScreen extends ConsumerWidget {
                 PageHeader(
                   overline: DateFormat('EEEE, d MMMM').format(DateTime.now()),
                   title: _greeting(firstName),
+                  trailing: const EmergencyButton(),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
@@ -302,78 +305,6 @@ class _VitalsPair extends ConsumerWidget {
               ),
             ),
           ],
-        ),
-      ],
-    );
-  }
-}
-
-/// Active reminders, earliest first. Reminder data records a time and dose but not whether a
-/// dose was taken, so each row shows when it is due rather than a tick box.
-class _TodaysMedicines extends ConsumerWidget {
-  const _TodaysMedicines();
-
-  String? _firstTime(MedicineReminder r) => r.schedule.isEmpty ? null : r.schedule.first.time;
-
-  String _formatTime(String hhmm) {
-    final parts = hhmm.split(':');
-    final h = int.tryParse(parts.first);
-    final m = parts.length > 1 ? int.tryParse(parts[1]) : null;
-    if (h == null || m == null) return hhmm;
-    return DateFormat('h:mm a').format(DateTime(2000, 1, 1, h, m));
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final p = Palette.of(context);
-    final reminders = ref.watch(activeRemindersProvider);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SectionHeader(title: 'Medicines today'),
-        reminders.when(
-          data: (list) {
-            if (list.isEmpty) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'No medicine reminders yet. Add one and the app will remind you at the same time each day.',
-                    style: theme.textTheme.bodyMedium?.copyWith(color: p.inkMuted),
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: () => showAddReminderSheet(context, ref),
-                    child: const Text('Add a reminder'),
-                  ),
-                ],
-              );
-            }
-            final sorted = [...list]
-              ..sort((a, b) => (_firstTime(a) ?? '99:99').compareTo(_firstTime(b) ?? '99:99'));
-            return RuledList(
-              children: [
-                for (var i = 0; i < sorted.length; i++)
-                  AnimatedListEntry(
-                    index: i,
-                    child: RuledRow(
-                      title: sorted[i].medicineName,
-                      subtitle: sorted[i].dosage,
-                      trailing: _firstTime(sorted[i]) == null
-                          ? null
-                          : Text(_formatTime(_firstTime(sorted[i])!), style: theme.textTheme.titleSmall),
-                    ),
-                  ),
-              ],
-            );
-          },
-          loading: () => const SkeletonList(count: 2),
-          error: (e, _) => ErrorState(
-            message: humanizeError(e),
-            onRetry: () => ref.invalidate(ownRemindersStreamProvider),
-          ),
         ),
       ],
     );

@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers/service_providers.dart';
+import '../../core/supabase/supabase_client.dart';
+import '../../services/bookmark_service.dart';
 import '../../models/content.dart';
 import '../../models/learn_topic.dart';
 
@@ -54,4 +56,19 @@ final pastSeminarsProvider = Provider.autoDispose<AsyncValue<List<Seminar>>>((re
 /// N+1 query pattern in the seminars list (one `isRegistered` call per row).
 final ownRegisteredSeminarIdsProvider = StreamProvider.autoDispose<Set<String>>((ref) {
   return ref.watch(contentServiceProvider).watchOwnRegisteredSeminarIds();
+});
+
+final bookmarkServiceProvider = Provider<BookmarkService>((ref) {
+  return BookmarkService(ref.watch(supabaseClientProvider));
+});
+
+/// Saved Learn items, newest first, with unpublished or deleted content already skipped.
+final savedItemsProvider = FutureProvider.autoDispose<List<SavedItem>>((ref) {
+  return ref.watch(bookmarkServiceProvider).listSaved();
+});
+
+/// Whether one piece of content is saved: (content type, content id).
+final isSavedProvider =
+    FutureProvider.autoDispose.family<bool, (BookmarkType, String)>((ref, key) {
+  return ref.watch(bookmarkServiceProvider).isSaved(key.$1, key.$2);
 });

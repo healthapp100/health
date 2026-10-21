@@ -7,6 +7,7 @@ import '../../core/widgets/design_system.dart';
 import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
 import '../../models/vital.dart';
+import '../../services/medicine_adherence_service.dart';
 import 'add_reminder_sheet.dart';
 import 'log_vital_sheet.dart';
 import 'track_providers.dart';
@@ -249,6 +250,8 @@ class _RemindersSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final remindersAsync = ref.watch(activeRemindersProvider);
+    final logs = ref.watch(doseLogsStreamProvider).valueOrNull ?? const <DoseLog>[];
+    final now = DateTime.now();
     final theme = Theme.of(context);
     final p = Palette.of(context);
 
@@ -282,7 +285,10 @@ class _RemindersSection extends ConsumerWidget {
                     for (var i = 0; i < reminders.length; i++)
                       AnimatedListEntry(
                         index: i,
-                        child: RuledRow(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            RuledRow(
                           title: reminders[i].medicineName,
                           subtitle: [
                             if (reminders[i].dosage != null) reminders[i].dosage!,
@@ -307,8 +313,21 @@ class _RemindersSection extends ConsumerWidget {
                             },
                           ),
                         ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                              child: _AdherenceStrip(
+                                adherence: weekAdherence(reminders[i], logs, now),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  adherenceSummary([for (final r in reminders) weekAdherence(r, logs, now)]),
+                  style: theme.textTheme.bodyMedium?.copyWith(color: p.inkMuted),
                 ),
                 const SizedBox(height: 8),
                 TextButton.icon(
@@ -326,6 +345,48 @@ class _RemindersSection extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Seven small squares, oldest first: filled when every dose that day was taken, outlined
+/// otherwise. A label carries the meaning for screen readers and for people who cannot rely on fill.
+class _AdherenceStrip extends StatelessWidget {
+  final WeekAdherence adherence;
+  const _AdherenceStrip({required this.adherence});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final theme = Theme.of(context);
+    return Semantics(
+      container: true,
+      label: 'Last 7 days: ${adherence.label}',
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          for (var i = 0; i < adherence.taken.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                color: adherence.taken[i] ? p.pine : Colors.transparent,
+                border: Border.all(
+                  color: adherence.taken[i]
+                      ? p.pine
+                      : adherence.scheduled[i]
+                          ? p.inkMuted
+                          : p.hairline,
+                ),
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ],
+          const SizedBox(width: 10),
+          Expanded(child: Text(adherence.label, style: theme.textTheme.bodySmall)),
+        ],
+      ),
     );
   }
 }

@@ -9,7 +9,8 @@ cannot make for you. Work top to bottom; items marked **BLOCKER** stop a safe la
 2. Confirm migrations `0001`–`0016` are already applied (Table Editor shows `learn_topics`,
    `daily_videos`, `doctor_contact_info`, …). Then run, **in this order**, one file at a time:
    `0017_security_fixes.sql`, `0018_privilege_and_join_link_hardening.sql`,
-   `0019_least_privilege_audit_and_dpdp.sql`, `0020_lab_report_storage.sql`.
+   `0019_least_privilege_audit_and_dpdp.sql`, `0020_lab_report_storage.sql`,
+   `0021_adherence_emergency_bookmarks_chat.sql`.
    (Or `supabase db push` from a machine logged in to the project.)
    - 0018 fixes a live bug where any signed-in user could make themselves `super_admin`.
    - **Deploy the new app build only after these run** — the new app reads tables they create.
@@ -132,7 +133,20 @@ cannot make for you. Work top to bottom; items marked **BLOCKER** stop a safe la
 
 ## 10. Not built yet (honest list)
 
-Push notifications via FCM (needs a Firebase project — medicine reminders already work on-device),
-payments/UPI, in-app chat, wearable/Health Connect sync, ABHA/ABDM, insurance, SOS button, prescription
-OCR, bookmarks, full UI translation (language preference is stored only), and an in-app video call
-(Join opens the link staff attach, e.g. Google Meet/Zoom). None block launch; see BLUEPRINT.md §6.
+These each need something outside the codebase, so they are not done:
+
+- **Push notifications (FCM):** needs a Firebase project, `google-services.json` / APNs key. Medicine
+  reminders already work on-device without it; push is only needed for server-sent alerts.
+- **Payments / UPI:** needs a payment-gateway account (Razorpay/Cashfree), KYC and a server-side webhook.
+- **ABHA / ABDM health-ID linking:** needs ABDM sandbox onboarding and approval.
+- **Wearables / Health Connect sync:** needs Google Health Connect and Apple HealthKit permission
+  declarations and store review. The unused `health` plugin was removed on purpose.
+- **In-app video calls:** "Join" opens the meeting link staff attach (Meet, Zoom, etc.). A built-in
+  call needs a WebRTC provider account.
+- **Full UI translation:** the language preference is stored, but strings are English only.
+  Translating needs reviewed Hindi/Tamil/Telugu/etc. copy, then `flutter gen-l10n`.
+- **Insurance, prescription OCR, SOS dispatch:** the Emergency sheet only opens the phone dialler
+  (112 and saved contacts); it does not contact anyone for the user.
+
+Built in the last pass: dose-by-dose medicine tracking with adherence, emergency contacts and medical
+ID, saved articles, and per-visit messages between patient and provider.

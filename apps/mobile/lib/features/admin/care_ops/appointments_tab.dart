@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/widgets/design_system.dart';
 import '../../../models/enums.dart';
+import '../../messaging/conversation_screen.dart';
 import '../shared/patient_picker.dart';
 import 'care_ops_logic.dart';
 import 'care_ops_models.dart';
@@ -213,6 +214,21 @@ class _AppointmentDetailSheetState extends ConsumerState<_AppointmentDetailSheet
         if ((row.patientPhone ?? '').isNotEmpty)
           DetailLine(label: 'Patient phone', value: row.patientPhone!),
         if ((a.reason ?? '').isNotEmpty) DetailLine(label: 'Reason', value: a.reason!),
+        if (a.status != AppointmentStatus.cancelled) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: () => openConversation(
+                context,
+                appointmentId: a.id,
+                title: 'Messages',
+                otherPartyName: row.patientLabel,
+              ),
+              child: const Text('Messages'),
+            ),
+          ),
+        ],
         const Divider(height: 24),
         const Overline('Next step'),
         const SizedBox(height: 8),

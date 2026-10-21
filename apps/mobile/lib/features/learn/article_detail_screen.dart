@@ -7,6 +7,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/design_system.dart';
 import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
+import '../../services/bookmark_service.dart';
+import 'bookmark_button.dart';
 import 'learn_providers.dart';
 import 'learn_widgets.dart';
 
@@ -23,7 +25,15 @@ class ArticleDetailScreen extends ConsumerWidget {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(
+        actions: [
+          if (articleAsync.valueOrNull case final article?)
+            BookmarkButton(
+              type: article.contentType == 'blog' ? BookmarkType.blog : BookmarkType.article,
+              contentId: article.id,
+            ),
+        ],
+      ),
       body: articleAsync.when(
         data: (article) => SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 48),

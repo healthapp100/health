@@ -7,6 +7,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/design_system.dart';
 import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
+import '../../services/bookmark_service.dart';
+import 'bookmark_button.dart';
 import 'learn_providers.dart';
 import 'learn_widgets.dart';
 
@@ -24,7 +26,12 @@ class SubtopicContentScreen extends ConsumerWidget {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(
+        actions: [
+          if (subtopicsAsync.valueOrNull?.any((s) => s.id == subtopicId) ?? false)
+            BookmarkButton(type: BookmarkType.subtopic, contentId: subtopicId),
+        ],
+      ),
       body: subtopicsAsync.when(
         data: (subtopics) {
           final matches = subtopics.where((s) => s.id == subtopicId);

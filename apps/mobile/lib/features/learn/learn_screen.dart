@@ -17,6 +17,7 @@ import '../../services/content_service.dart';
 import 'learn_providers.dart';
 import 'learn_topics_tab.dart';
 import 'learn_widgets.dart';
+import 'saved_tab.dart';
 
 /// Health Knowledge Library + Blogs + Online Seminars — BLUEPRINT.md §5.1's 20+ topic list.
 /// Redesigned search-first: a 22-item always-visible chip scroller forces users to scan
@@ -51,7 +52,7 @@ class _LearnScreenState extends ConsumerState<LearnScreen> with SingleTickerProv
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
   }
 
   @override
@@ -107,6 +108,7 @@ class _LearnScreenState extends ConsumerState<LearnScreen> with SingleTickerProv
                   Tab(text: 'Articles'),
                   Tab(text: 'Seminars'),
                   Tab(text: 'Recordings'),
+                  Tab(text: 'Saved'),
                 ],
               ),
               Expanded(
@@ -118,6 +120,7 @@ class _LearnScreenState extends ConsumerState<LearnScreen> with SingleTickerProv
                     _buildArticlesTab(),
                     _buildSeminarsTab(),
                     _buildPastSeminarsTab(),
+                    const SavedTab(),
                   ],
                 ),
               ),

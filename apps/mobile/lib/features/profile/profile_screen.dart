@@ -12,6 +12,8 @@ import '../../core/widgets/responsive.dart';
 import '../../core/widgets/state_widgets.dart';
 import '../../models/enums.dart';
 import '../../models/profile.dart';
+import '../emergency/emergency_contacts_screen.dart';
+import '../emergency/medical_id_screen.dart';
 import 'consent_settings_screen.dart';
 import 'dependents_screen.dart';
 import 'edit_profile_screen.dart';
@@ -74,6 +76,20 @@ class ProfileScreen extends ConsumerWidget {
                             ),
                             onTap: () => Navigator.of(context).push(
                               MaterialPageRoute(builder: (_) => const DependentsScreen()),
+                            ),
+                          ),
+                          RuledRow(
+                            title: 'Emergency contacts',
+                            subtitle: 'Up to three people to call',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const EmergencyContactsScreen()),
+                            ),
+                          ),
+                          RuledRow(
+                            title: 'Medical ID',
+                            subtitle: 'Blood group, allergies and medicines',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => const MedicalIdScreen()),
                             ),
                           ),
                           RuledRow(

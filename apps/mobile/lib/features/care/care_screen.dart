@@ -18,6 +18,7 @@ import '../services/services_widgets.dart';
 import '../track/track_providers.dart';
 import 'book_appointment_sheet.dart';
 import 'care_providers.dart';
+import '../messaging/conversation_screen.dart';
 
 /// Visits and check-ins together under one tab, since both are "talk to your care team". The
 /// two lists map to two distinct tables and RLS policies on purpose: monitoring check-ins are
@@ -394,13 +395,23 @@ class _VisitRow extends ConsumerWidget {
                 .join(' · '),
             style: theme.textTheme.bodyMedium?.copyWith(color: p.inkMuted),
           ),
-          if (join != null || cancellable) ...[
+          if (join != null || cancellable || appointment.status != AppointmentStatus.cancelled) ...[
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                if (appointment.status != AppointmentStatus.cancelled)
+                  OutlinedButton(
+                    onPressed: () => openConversation(
+                      context,
+                      appointmentId: appointment.id,
+                      title: 'Messages',
+                      otherPartyName: providerName ?? 'Your care team',
+                    ),
+                    child: const Text('Messages'),
+                  ),
                 if (join != null)
                   FilledButton.icon(
                     icon: const Icon(Icons.videocam_outlined, size: 18),

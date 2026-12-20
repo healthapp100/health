@@ -13,7 +13,7 @@ class AuthService {
   /// that is simply the site (null = the project's Site URL); on Android/iOS it is this app's
   /// own URL scheme, registered in AndroidManifest.xml / Info.plist, and it must also be listed
   /// under Authentication -> URL Configuration -> Redirect URLs in the Supabase dashboard.
-  static const mobileRedirectUrl = 'com.app.healthcare_platform://login-callback/';
+  static const mobileRedirectUrl = 'com.app.healthcareplatform://login-callback/';
   static String? get redirectUrl => kIsWeb ? null : mobileRedirectUrl;
 
   User? get currentUser => _client.auth.currentUser;

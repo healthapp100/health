@@ -35,7 +35,7 @@
 				<string>login-callback</string>
 				<key>CFBundleURLSchemes</key>
 				<array>
-					<string>com.app.healthcare_platform</string>
+					<string>com.app.healthcareplatform</string>
 				</array>
 			</dict>
 		</array>

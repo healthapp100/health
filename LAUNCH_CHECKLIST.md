@@ -27,7 +27,7 @@ cannot make for you. Work top to bottom; items marked **BLOCKER** stop a safe la
 ## 2. Authentication settings (Supabase dashboard) — BLOCKER
 
 - Authentication -> URL Configuration: **Site URL** = your live web URL. **Redirect URLs** must include
-  the web URL and `com.app.healthcare_platform://login-callback/` (used by Google sign-in and the
+  the web URL and `com.app.healthcareplatform://login-callback/` (used by Google sign-in and the
   password-reset email on phones).
 - Authentication -> Providers -> Email: enable **Confirm email**, set minimum password length to **8**,
   enable leaked-password protection if your plan has it.

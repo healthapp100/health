@@ -81,6 +81,20 @@ class AuthService {
     );
   }
 
+  Future<AuthResponse> signUpWithPhone({
+    required String phoneE164,
+    required String passcode,
+  }) {
+    return _client.auth.signUp(phone: phoneE164, password: passcode);
+  }
+
+  Future<AuthResponse> signInWithPhone({
+    required String phoneE164,
+    required String passcode,
+  }) {
+    return _client.auth.signInWithPassword(phone: phoneE164, password: passcode);
+  }
+
   /// Creates a new account with email+password. Supabase's "Confirm email" setting (dashboard →
   /// Authentication → Providers → Email) gates sign-in until the user clicks the confirmation
   /// link sent to [email] — same verification principle as OTP, just a one-time check instead of

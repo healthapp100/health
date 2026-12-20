@@ -35,7 +35,7 @@ class _BrandMarkPainter extends CustomPainter {
 
     // A rounded plus/cross — the one health-symbol shape recognizable at any size, including a
     // 48x48 launcher icon where finer detail (a heartbeat line, a stethoscope) would just blur.
-    final crossPaint = Paint()..color = Colors.white;
+    final crossPaint = Paint()..color = const Color(0xFFFFFFFF);
     final armLength = w * 0.46;
     final armThickness = w * 0.16;
     final center = Offset(w / 2, w / 2);
